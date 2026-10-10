@@ -4,6 +4,13 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, SPECPATH)
+from steadyclick.icon import write_ico  # noqa: E402
+
+# The icon is drawn in code; write the .ico for the executable into build/.
+ICON = Path("build") / "SteadyClick.ico"
+write_ico(ICON)
+
 # Python 3.14's Tcl/Tk 9 libraries are stored in zip archives. Current
 # PyInstaller detection can miss them, so include their extracted contents.
 data_files = []
@@ -21,7 +28,7 @@ for pattern, member, destination in (
         data_files.append((str(runtime_data / member), destination))
 
 a = Analysis(
-    ['steadyclick.py'],
+    ['run.py'],
     pathex=[],
     binaries=[],
     datas=data_files,
@@ -45,7 +52,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
@@ -55,4 +62,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     version='version_info.txt',
+    icon=str(ICON),
 )
