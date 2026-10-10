@@ -31,6 +31,8 @@ A precise, private auto clicker for Windows. Set a speed, choose a spot, and pre
 - Pause when you move the mouse during a fixed-spot or sequence run. It resumes when you press Resume, or by itself once the mouse has rested for the number of seconds you set.
 - Hide in the system tray when minimized
 
+![SteadyClick with More options open](docs/screenshot-advanced.png)
+
 The click counter counts individual clicks, so a double click adds two. "Stop after" counts actions, or full trips through the steps for a sequence.
 
 ## Recording a sequence
