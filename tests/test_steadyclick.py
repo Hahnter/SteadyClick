@@ -3,7 +3,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-import autoclicker as app
+import steadyclick as app
 
 
 class SettingsTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class SettingsTests(unittest.TestCase):
 
 class WorkerTests(unittest.TestCase):
     def test_repeat_limit_counts_double_clicks(self):
-        clicker = app.AutoClicker.__new__(app.AutoClicker)
+        clicker = app.SteadyClick.__new__(app.SteadyClick)
         clicker.events = queue.SimpleQueue()
         settings = app.Settings(clicks_per_action=2, repeat_count=3)
         with patch.object(app, "click") as click, patch.object(app, "interval_seconds", return_value=0):
@@ -36,7 +36,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(events[-1], (1, "finished", (6, "Done")))
 
     def test_cancelled_start_delay_does_not_click(self):
-        clicker = app.AutoClicker.__new__(app.AutoClicker)
+        clicker = app.SteadyClick.__new__(app.SteadyClick)
         clicker.events = queue.SimpleQueue()
         stop = threading.Event()
         stop.set()

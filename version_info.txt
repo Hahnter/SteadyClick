@@ -4,12 +4,12 @@ VSVersionInfo(
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Hahnter'),
-      StringStruct('FileDescription', 'AutoClicker'),
+      StringStruct('FileDescription', 'SteadyClick'),
       StringStruct('FileVersion', '1.0.0'),
-      StringStruct('InternalName', 'AutoClicker'),
+      StringStruct('InternalName', 'SteadyClick'),
       StringStruct('LegalCopyright', 'Copyright (c) 2026 Hahnter. MIT License.'),
-      StringStruct('OriginalFilename', 'AutoClicker.exe'),
-      StringStruct('ProductName', 'AutoClicker'),
+      StringStruct('OriginalFilename', 'SteadyClick.exe'),
+      StringStruct('ProductName', 'SteadyClick'),
       StringStruct('ProductVersion', '1.0.0')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]

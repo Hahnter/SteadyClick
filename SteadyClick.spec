@@ -21,7 +21,7 @@ for pattern, member, destination in (
         data_files.append((str(runtime_data / member), destination))
 
 a = Analysis(
-    ['autoclicker.py'],
+    ['steadyclick.py'],
     pathex=[],
     binaries=[],
     datas=data_files,
@@ -41,7 +41,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='AutoClicker',
+    name='SteadyClick',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

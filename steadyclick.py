@@ -1,4 +1,4 @@
-"""Windows desktop auto clicker."""
+"""SteadyClick: a Windows desktop auto clicker."""
 
 from __future__ import annotations
 
@@ -18,17 +18,11 @@ from tkinter import messagebox, ttk
 from pynput import keyboard
 
 
-APP = "AutoClicker"
+APP = "SteadyClick"
 CONFIG = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP / "settings.json"
 BG, CARD, INK, MUTED = "#F4F6F8", "#FFFFFF", "#17212B", "#657383"
 BORDER, BLUE, PALE, RED = "#DCE3E9", "#1769D2", "#EAF2FD", "#C03939"
 user32 = ctypes.windll.user32 if sys.platform == "win32" else None
-HWND_TOPMOST = wintypes.HWND(-1)
-if user32 is not None:
-    # Handles are pointer-sized; without these types -1 is passed as a 32-bit int and rejected.
-    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
-    user32.SetWindowPos.restype = wintypes.BOOL
 
 
 class Point(ctypes.Structure):
@@ -113,7 +107,7 @@ def key_name(key) -> str | None:
     return key.name.lower() if key.name else None
 
 
-class AutoClicker:
+class SteadyClick:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.saved = load_settings()
@@ -128,12 +122,14 @@ class AutoClicker:
         self.spot_marker: tk.Toplevel | None = None
         self.picker: tk.Toplevel | None = None
         root.title(APP)
-        root.geometry("520x700")
-        root.minsize(500, 680)
         root.configure(bg=BG)
         root.attributes("-topmost", self.saved.always_on_top)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._build_ui()
+        root.update_idletasks()
+        height = min(root.winfo_reqheight() + 8, root.winfo_screenheight() - 80)
+        root.geometry(f"520x{height}")
+        root.minsize(500, height)
         self._apply_settings(self.saved)
         self.listener = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
         self.listener.start()
@@ -198,9 +194,9 @@ class AutoClicker:
         self.entry(row, self.variance_var, 6).pack(side="left", padx=(2, 5))
         self.label(row, "ms", 9, MUTED).pack(side="left")
 
-        action = self.card(shell, "Click")
+        action = self.card(shell, "Click", "Which button to press")
         row = tk.Frame(action, bg=CARD)
-        row.pack(fill="x", pady=(8, 0))
+        row.pack(fill="x")
         self.button_var = tk.StringVar()
         self.clicks_var = tk.IntVar()
         self.label(row, "Button", 9, MUTED).pack(side="left", padx=(0, 7))
@@ -214,7 +210,7 @@ class AutoClicker:
                            command=self._save_if_valid, bg=CARD, activebackground=CARD,
                            font=("Segoe UI", 9), bd=0).pack(side="left")
 
-        limits = self.card(shell, "Start and stop", "Stop after 0 = keep going")
+        limits = self.card(shell, "Limits", "Stop after 0 = keep going")
         row = tk.Frame(limits, bg=CARD)
         row.pack(fill="x")
         self.delay_var, self.repeat_var = tk.StringVar(), tk.StringVar()
@@ -225,9 +221,9 @@ class AutoClicker:
         self.entry(row, self.repeat_var, 8).pack(side="left")
         self.label(row, "times", 9, MUTED).pack(side="left", padx=(5, 0))
 
-        position = self.card(shell, "Where to click")
+        position = self.card(shell, "Position", "Follow the mouse, or click one spot")
         row = tk.Frame(position, bg=CARD)
-        row.pack(fill="x", pady=(7, 6))
+        row.pack(fill="x", pady=(0, 6))
         self.position_var = tk.StringVar()
         for title, value in (("Follow mouse", "Cursor"), ("Fixed spot", "Fixed")):
             tk.Radiobutton(row, text=title, variable=self.position_var, value=value,
@@ -322,8 +318,7 @@ class AutoClicker:
         canvas.pack(fill="both", expand=True)
         canvas.create_text(left + width // 2, top + 60, fill="white", font=("Segoe UI", 18, "bold"),
                            text="Click the spot you want  •  Esc cancels")
-        picker.update_idletasks()
-        user32.SetWindowPos(picker.winfo_id(), HWND_TOPMOST, left, top, width, height, 0)
+        picker.geometry(f"{width}x{height}+{left}+{top}")
         picker.bind("<ButtonPress-1>", lambda _event: self._finish_pick(True))
         picker.bind("<ButtonPress-3>", lambda _event: self._finish_pick(False))
         picker.bind("<Escape>", lambda _event: self._finish_pick(False))
@@ -372,7 +367,7 @@ class AutoClicker:
         marker.attributes("-topmost", True)
         marker.configure(bg="#FF00FF")
         marker.attributes("-transparentcolor", "#FF00FF")
-        marker.geometry("96x96+0+0")
+        marker.geometry(f"96x96+{x - 48}+{y - 48}")
         canvas = tk.Canvas(marker, width=96, height=96, bg="#FF00FF",
                            highlightthickness=0, bd=0)
         canvas.pack()
@@ -383,12 +378,6 @@ class AutoClicker:
             canvas.create_line(48, 63, 48, 92, fill=color, width=line_width)
             canvas.create_line(4, 48, 33, 48, fill=color, width=line_width)
             canvas.create_line(63, 48, 92, 48, fill=color, width=line_width)
-        marker.update_idletasks()
-        if not user32.SetWindowPos(marker.winfo_id(), HWND_TOPMOST, x - 48, y - 48, 96, 96, 0x0010):
-            marker.destroy()
-            self.spot_marker = None
-            messagebox.showerror("Show spot", "Could not show the spot.")
-            return
         marker.after(3000, lambda: self._hide_spot(marker))
 
     def _hide_spot(self, marker):
@@ -541,9 +530,9 @@ class AutoClicker:
 
 def main():
     if user32 is None:
-        raise SystemExit("AutoClicker requires Windows.")
+        raise SystemExit("SteadyClick requires Windows.")
     root = tk.Tk()
-    AutoClicker(root)
+    SteadyClick(root)
     root.mainloop()
 
 
