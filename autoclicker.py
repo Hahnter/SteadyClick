@@ -23,6 +23,12 @@ CONFIG = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / 
 BG, CARD, INK, MUTED = "#F4F6F8", "#FFFFFF", "#17212B", "#657383"
 BORDER, BLUE, PALE, RED = "#DCE3E9", "#1769D2", "#EAF2FD", "#C03939"
 user32 = ctypes.windll.user32 if sys.platform == "win32" else None
+HWND_TOPMOST = wintypes.HWND(-1)
+if user32 is not None:
+    # Handles are pointer-sized; without these types -1 is passed as a 32-bit int and rejected.
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SetWindowPos.restype = wintypes.BOOL
 
 
 class Point(ctypes.Structure):
@@ -353,7 +359,7 @@ class AutoClicker:
             canvas.create_line(4, 48, 33, 48, fill=color, width=line_width)
             canvas.create_line(63, 48, 92, 48, fill=color, width=line_width)
         marker.update_idletasks()
-        if not user32.SetWindowPos(marker.winfo_id(), -1, x - 48, y - 48, 96, 96, 0x0010):
+        if not user32.SetWindowPos(marker.winfo_id(), HWND_TOPMOST, x - 48, y - 48, 96, 96, 0x0010):
             marker.destroy()
             self.spot_marker = None
             messagebox.showerror("Show spot", "Could not show the spot.")
