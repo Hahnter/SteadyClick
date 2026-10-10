@@ -2,6 +2,8 @@
 
 A compact Windows auto clicker with precise timing and a clear stop control. Built with Python's Tkinter and [pynput](https://pynput.readthedocs.io/).
 
+![SteadyClick window](docs/screenshot.png)
+
 ## Features
 
 - Left, right, or middle button; single or double click
