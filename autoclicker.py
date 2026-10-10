@@ -126,6 +126,7 @@ class AutoClicker:
         self.capture_hotkey = False
         self.pressed: set[str] = set()
         self.spot_marker: tk.Toplevel | None = None
+        self.picker: tk.Toplevel | None = None
         root.title(APP)
         root.geometry("520x700")
         root.minsize(500, 680)
@@ -306,23 +307,47 @@ class AutoClicker:
             self._save_if_valid()
 
     def _use_cursor(self):
-        self.capture_btn.config(state="disabled", text="Move mouse: 3")
-        self._capture_countdown(3)
+        if self.picker is not None:
+            return
+        left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
+        width, height = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)
+        self.root.withdraw()
+        picker = tk.Toplevel(self.root)
+        self.picker = picker
+        picker.overrideredirect(True)
+        picker.attributes("-topmost", True)
+        picker.attributes("-alpha", 0.35)
+        picker.configure(bg="black", cursor="crosshair")
+        canvas = tk.Canvas(picker, bg="black", highlightthickness=0, cursor="crosshair")
+        canvas.pack(fill="both", expand=True)
+        canvas.create_text(left + width // 2, top + 60, fill="white", font=("Segoe UI", 18, "bold"),
+                           text="Click the spot you want  •  Esc cancels")
+        picker.update_idletasks()
+        user32.SetWindowPos(picker.winfo_id(), HWND_TOPMOST, left, top, width, height, 0)
+        picker.bind("<ButtonPress-1>", lambda _event: self._finish_pick(True))
+        picker.bind("<ButtonPress-3>", lambda _event: self._finish_pick(False))
+        picker.bind("<Escape>", lambda _event: self._finish_pick(False))
+        picker.focus_force()
 
-    def _capture_countdown(self, remaining):
-        if remaining:
-            self.capture_btn.config(text=f"Move mouse: {remaining}")
-            self.root.after(1000, lambda: self._capture_countdown(remaining - 1))
+    def _cancel_pick(self):
+        if self.picker is not None:
+            self._finish_pick(False)
+
+    def _finish_pick(self, accept):
+        picker, self.picker = self.picker, None
+        if picker is None:
             return
         try:
-            x, y = current_position()
+            point = current_position() if accept else None
         except OSError as exc:
+            point = None
             messagebox.showerror(APP, str(exc))
-            self.capture_btn.config(state="normal", text="Pick spot")
+        picker.destroy()
+        self.root.deiconify()
+        if point is None:
             return
-        self.x_var.set(str(x))
-        self.y_var.set(str(y))
-        self.capture_btn.config(state="normal", text="Pick spot")
+        self.x_var.set(str(point[0]))
+        self.y_var.set(str(point[1]))
         self._save_if_valid()
         self._show_spot()
 
@@ -420,6 +445,7 @@ class AutoClicker:
                 elif event == "toggle" and not self.capture_hotkey:
                     self.toggle()
                 elif event == "stop":
+                    self._cancel_pick()
                     self.stop()
                 elif event == "count" and self.running:
                     self.count = int(data)
@@ -506,8 +532,9 @@ class AutoClicker:
     def close(self):
         if self.stop_event:
             self.stop_event.set()
-        if self.spot_marker is not None:
-            self.spot_marker.destroy()
+        for window in (self.spot_marker, self.picker):
+            if window is not None:
+                window.destroy()
         self.listener.stop()
         self.root.destroy()
 

@@ -24,7 +24,7 @@ py -m venv .venv
 .\.venv\Scripts\python autoclicker.py
 ```
 
-Set the speed and options, then click **Start** or press **F6**. Press **Esc** at any time to stop. To click one spot, choose **Fixed spot**, click **Pick spot**, and move the mouse to the target during the three-second countdown. **Show spot** marks the saved point on screen for three seconds so you can check it before starting.
+Set the speed and options, then click **Start** or press **F6**. Press **Esc** at any time to stop. To click one spot, choose **Fixed spot**, click **Pick spot**, then click the target on screen (Esc cancels). **Show spot** marks the saved point on screen for three seconds so you can check it before starting.
 
 Global hotkeys and clicks may not work in elevated applications unless AutoClicker runs at the same privilege level. Windows can also limit the effective speed at very short intervals.
 
