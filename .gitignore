@@ -1,0 +1,17 @@
+# Local Python environment and caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# PyInstaller output
+build/
+dist/
+
+# Local editor and OS files
+.idea/
+.vscode/
+*.log
+Thumbs.db
+Desktop.ini
