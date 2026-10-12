@@ -15,6 +15,7 @@ A precise, private auto clicker for Windows. Set a speed, choose a spot, and pre
 - Click wherever the mouse is, at a fixed spot you pick on screen, or through a sequence of spots
 - Sequences: add steps by picking spots or by recording your own clicks, then edit, reorder and set the wait after each step
 - Hotkeys you can change, including combinations such as Ctrl+F6. F6 starts and stops, F7 pauses, and you can add separate Start and Stop keys. **Esc** always stops.
+- Optionally start clicking by holding the left or right mouse button for a delay you choose, and stop by releasing it.
 - Light and dark themes that follow Windows by default
 - Settings saved automatically
 
@@ -60,6 +61,20 @@ py -m venv .venv
 Set the speed and options, then click **Start** or press **F6**. **F7** pauses and resumes. Press **Esc** at any time to stop. To click one spot, choose **Fixed spot**, click **Pick spot**, then click the target on screen (Esc cancels). **Show spot** marks the saved point for three seconds.
 
 Global hotkeys and clicks may not reach programs running as administrator unless SteadyClick runs at the same level. Only one copy of SteadyClick runs at a time, so two copies can't both answer the same hotkey.
+
+Under **Click**, set **Start while holding** to **Left** or **Right** and enter the
+delay in milliseconds (default: 500 ms). Hold that physical button outside
+SteadyClick's windows to start using your current speed, click button and other
+settings. Release it to stop, including during a start delay or pause. The
+trigger button can differ from the button used for generated clicks. Select
+**Off** to disable this option; each profile remembers its own choice and delay.
+
+Short presses and software-generated clicks don't activate this mode. Esc, Stop,
+or reaching a run limit ends the run without restarting while you keep holding;
+release and press again for another run. Holding doesn't start a run while editing
+a sequence, recording, picking a spot, or editing hotkeys. Normal Start and hotkey
+runs still work independently of the mouse hold. The existing **Start in** delay
+also applies after the hold delay.
 
 ## Settings file
 
