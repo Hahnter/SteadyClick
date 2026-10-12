@@ -2,7 +2,7 @@ name: Release
 
 # Builds SteadyClick.exe from a version tag (e.g. v2.0.0), publishes its
 # SHA-256 checksum and a signed build provenance attestation, and attaches
-# both to a draft GitHub release for review before publishing.
+# both to a published GitHub release after tests and the build succeed.
 
 on:
   push:
@@ -43,12 +43,12 @@ jobs:
           path: |
             dist/SteadyClick.exe
             dist/SteadyClick.exe.sha256
-      - name: Draft release
+      - name: Publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$env:TAG" dist/SteadyClick.exe dist/SteadyClick.exe.sha256 `
-            --repo "${{ github.repository }}" --draft --verify-tag --title "SteadyClick $($env:TAG.TrimStart('v'))" `
+            --repo "${{ github.repository }}" --verify-tag --generate-notes --title "SteadyClick $($env:TAG.TrimStart('v'))" `
             --notes "Built by GitHub Actions from $env:TAG. Verify with: gh attestation verify SteadyClick.exe --repo ${{ github.repository }}"
