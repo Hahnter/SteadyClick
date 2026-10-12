@@ -11,6 +11,7 @@ import base64
 from dataclasses import replace
 from pathlib import Path
 import queue
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
@@ -20,6 +21,7 @@ from ..config import (APP, GUARD_MIN_INTERVAL_MS, Settings, Step, Store, check_f
                       read_json, save_store, validate, write_json)
 from ..engine import Engine, State
 from ..hotkeys import HotkeyListener, format_hotkey
+from ..hold_trigger import HoldTrigger, MouseHoldListener
 from ..timing import cps_to_ms, ms_to_cps
 from .dialogs import ask_text
 from .overlays import Marker, Picker
@@ -37,7 +39,7 @@ HOTKEY_ROWS = (("toggle_hotkey", "Start / Stop"), ("pause_hotkey", "Pause / Resu
                ("start_hotkey", "Start only"), ("stop_hotkey", "Stop only"))
 INT_FIELDS = ("variance_ms", "range_min_ms", "range_max_ms", "resume_after_s", "hold_ms",
               "burst_count", "burst_gap_ms", "start_delay_s",
-              "repeat_count", "time_limit_s", "x", "y", "spread_px")
+              "repeat_count", "time_limit_s", "x", "y", "spread_px", "trigger_delay_ms")
 BOOL_FIELDS = ("randomize", "pause_on_move", "return_cursor", "use_window", "focus_guard",
                "speed_guard",
                "corner_failsafe", "always_on_top", "show_advanced", "tray")
@@ -46,7 +48,8 @@ FIELD_NAMES = {"variance_ms": "random variance", "hold_ms": "hold time",
                "resume_after_s": "resume delay",
                "burst_count": "burst count", "burst_gap_ms": "burst gap",
                "start_delay_s": "start delay", "repeat_count": "stop-after count",
-               "time_limit_s": "time limit", "spread_px": "spread", "x": "X", "y": "Y"}
+               "time_limit_s": "time limit", "spread_px": "spread", "x": "X", "y": "Y",
+               "trigger_delay_ms": "mouse trigger delay"}
 BASIC_WIDTH, ADVANCED_WIDTH = 540, 900
 
 
@@ -82,6 +85,8 @@ class MainWindow:
         self.target = self._target_from(s)
         self.events: queue.SimpleQueue[tuple] = queue.SimpleQueue()
         self.run_id: int | None = None
+        self.hold_trigger = HoldTrigger()
+        self.hold_run_id: int | None = None
         self.capturing: str | None = None
         self.hotkey_window: tk.Toplevel | None = None
         self.editor: SequenceEditor | None = None
@@ -108,6 +113,9 @@ class MainWindow:
         self._sync_tray()
         self.listener = HotkeyListener(lambda combo: self.events.put(("combo", combo)))
         self.listener.start()
+        self.mouse_listener = MouseHoldListener(
+            lambda *event: self.events.put(("mouse_hold", *event)))
+        self.mouse_listener.start()
         root.after(50, self._drain)
         root.after(3000, self._watch_system_theme)
 
@@ -217,6 +225,15 @@ class MainWindow:
         self.burst_gap_entry.pack(side="left")
         kit.muted(self.burst_row, "ms apart").pack(side="left", padx=px((5, 0)))
         self.click_note = kit.muted(click, "Each step in the sequence sets its own click.")
+        r = kit.row(click, (8, 0))
+        kit.muted(r, "Start while holding").pack(side="left", padx=px((0, 7)))
+        self.trigger_box = kit.combo(r, ("Off", "Left", "Right"), 7, self._hold_changed)
+        self.trigger_box.pack(side="left")
+        kit.muted(r, "after").pack(side="left", padx=px(7))
+        kit.entry(r, v["trigger_delay_ms"], 6, self._hold_changed).pack(side="left")
+        kit.muted(r, "ms").pack(side="left", padx=px((5, 0)))
+        kit.muted(click, "Release to stop. Uses the click settings above.").pack(
+            anchor="w", pady=px((4, 0)))
 
         limits_card, limits = kit.card(body, "Limits", "0 means no limit")
         r = kit.row(limits)
@@ -354,6 +371,9 @@ class MainWindow:
         for name in ("click_type", "position", *BOOL_FIELDS):
             v[name].set(getattr(s, name))
         self.button_choice = s.button
+        self.hold_trigger.cancel()
+        self.trigger_choice = s.trigger_button
+        self._configure_hold(s.trigger_button, s.trigger_delay_ms)
         self.random_mode = s.random_mode
         self.sequence = list(s.sequence)
         self.target = self._target_from(s)
@@ -366,6 +386,7 @@ class MainWindow:
     def _refresh_widgets(self):
         """Bring widget states in line with the variables."""
         self.button_box.set(BUTTON_LABELS[getattr(self, "button_choice", "Left")])
+        self.trigger_box.set(self.trigger_choice)
         self.theme_box.set(THEME_LABELS[self.theme_pref])
         self.random_box.set(RANDOM_LABELS[self.random_mode])
         self._random_changed(save=False)
@@ -407,6 +428,7 @@ class MainWindow:
             position=v["position"].get(), sequence=tuple(self.sequence),
             window_exe=target["exe"], window_cls=target["cls"], window_title=target["title"],
             random_mode=self.random_mode,
+            trigger_button=self.trigger_box.get(),
             **{field: getattr(self, field) for field, _title in HOTKEY_ROWS},
             theme=self.theme_pref, **{name: bool(v[name].get()) for name in BOOL_FIELDS},
             **values)
@@ -415,12 +437,51 @@ class MainWindow:
 
     def _save_if_valid(self):
         try:
-            self.store.update(self._settings())
+            s = self._settings()
+            self._configure_hold(s.trigger_button, s.trigger_delay_ms)
+            self.store.update(s)
             self._save(self.store)
         except (ValueError, OSError):
             pass  # Start reports problems; don't nag while the user is typing.
 
     # Reactions ----------------------------------------------------------
+
+    def _configure_hold(self, button, delay_ms):
+        if self.hold_trigger.configure(button, delay_ms):
+            self._stop_hold_run()
+
+    def _hold_changed(self):
+        self.trigger_choice = self.trigger_box.get()
+        # Invalid edits must disable a pending hold too.
+        try:
+            delay = int(self.vars["trigger_delay_ms"].get())
+            check_field("trigger_delay_ms", delay)
+        except ValueError:
+            self._configure_hold("Off", 500)
+        else:
+            self._configure_hold(self.trigger_choice, delay)
+        self._save_if_valid()
+
+    def _stop_hold_run(self):
+        if self.hold_run_id is not None and self.hold_run_id == self.run_id:
+            self.engine.stop("Stopped: mouse trigger released or changed")
+        self.hold_run_id = None
+
+    def _mouse_hold(self, x, y, button, pressed, when):
+        ignored = pressed and (self._hold_blocked()
+                               or winapi.window_at(x, y) in self._own_hwnds())
+        if self.hold_trigger.event(button, pressed, when, ignored):
+            self._stop_hold_run()
+
+    def _hold_blocked(self):
+        return (self.run_id is not None or self.picker is not None or self.editor is not None
+                or self.hotkey_window is not None or self.root.grab_current() is not None)
+
+    def _check_hold(self):
+        if self._hold_blocked():
+            self.hold_trigger.cancel()
+        elif self.hold_trigger.due(time.perf_counter()):
+            self.start(from_hold=True)
 
     def _update_speed_hint(self):
         if not hasattr(self, "speed_hint"):
@@ -918,9 +979,12 @@ class MainWindow:
         if self.run_id is None:
             self.start()
         else:
+            self.hold_trigger.cancel()
             self.engine.stop()
 
-    def start(self):
+    def start(self, from_hold=False):
+        if not from_hold:
+            self.hold_trigger.cancel()
         if self.run_id is not None:
             return
         if self.editor and self.editor.recorder:
@@ -940,6 +1004,7 @@ class MainWindow:
         if run_id is None:
             return  # the previous run is still shutting down
         self.run_id = run_id
+        self.hold_run_id = run_id if from_hold else None
         self.run_settings = s
         self.count_label.config(text="0 clicks")
         self._set_stats("")
@@ -990,6 +1055,7 @@ class MainWindow:
             self.count_label.config(text=f"{data['clicks']:,} click{'s' * (data['clicks'] != 1)}")
             self._set_stats(self._stats_text(data))
             if kind == "finished":
+                self.hold_run_id = None
                 self.run_id = None
                 self.status_label.config(text=f"●  {data['reason']}", fg=c["muted"])
                 self._set_idle_labels()
@@ -1044,6 +1110,8 @@ class MainWindow:
 
     def _combo(self, combo: str):
         key = combo.rsplit("+", 1)[-1]
+        if key == "esc":
+            self.hold_trigger.cancel()
         if self.capturing:
             self._finish_capture(combo)
             if key == "esc" and self.run_id is not None:
@@ -1064,6 +1132,7 @@ class MainWindow:
         elif combo == self.start_hotkey:
             self.start()
         elif combo == self.stop_hotkey:
+            self.hold_trigger.cancel()
             self.engine.stop()
 
     def _open_hotkeys(self):
@@ -1204,11 +1273,15 @@ class MainWindow:
                     self._combo(event[1])
                 elif event[0] == "engine":
                     self._engine_event(*event[1:])
+                elif event[0] == "mouse_hold":
+                    self._mouse_hold(*event[1:])
         except queue.Empty:
             pass
+        self._check_hold()
         self.root.after(50, self._drain)
 
     def close(self):
+        self.mouse_listener.stop()
         if self.editor:
             self.editor.close()
         self.engine.stop()

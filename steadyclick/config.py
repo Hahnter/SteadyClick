@@ -31,6 +31,7 @@ POSITIONS = ("Cursor", "Fixed", "Sequence")
 SPEED_UNITS = ("ms", "cps")
 THEMES = ("system", "light", "dark")
 RANDOM_MODES = ("plus_minus", "range")
+TRIGGER_BUTTONS = ("Off", "Left", "Right")
 HOTKEY_FIELDS = ("toggle_hotkey", "pause_hotkey", "start_hotkey", "stop_hotkey")
 
 
@@ -74,6 +75,8 @@ class Settings:
     window_title: str = ""
     focus_guard: bool = True
     speed_guard: bool = True
+    trigger_button: str = "Off"
+    trigger_delay_ms: int = 500
     # App-wide preferences (shared by every profile)
     toggle_hotkey: str = "f6"
     pause_hotkey: str = "f7"
@@ -103,9 +106,11 @@ _INT_RANGES = {
     "x": (-100_000, 100_000), "y": (-100_000, 100_000), "burst_count": (1, 1000),
     "burst_gap_ms": (1, 60_000), "delay_ms": (0, 3_600_000), "range_min_ms": (1, 3_600_000),
     "range_max_ms": (1, 3_600_000), "resume_after_s": (0, 3600),
+    "trigger_delay_ms": (1, 60_000),
 }
 _CHOICES = {"speed_unit": SPEED_UNITS, "button": BUTTONS, "click_type": CLICK_TYPES,
-            "position": POSITIONS, "theme": THEMES, "random_mode": RANDOM_MODES}
+            "position": POSITIONS, "theme": THEMES, "random_mode": RANDOM_MODES,
+            "trigger_button": TRIGGER_BUTTONS}
 _TEXT_LIMITS = {"window_exe": 260, "window_cls": 256, "window_title": 512}
 _LABELS = {
     "interval_ms": "Interval", "variance_ms": "Random variance", "hold_ms": "Hold time",
@@ -114,6 +119,7 @@ _LABELS = {
     "burst_count": "Burst count", "burst_gap_ms": "Burst gap", "delay_ms": "Wait after",
     "range_min_ms": "Shortest wait", "range_max_ms": "Longest wait",
     "resume_after_s": "Resume after",
+    "trigger_delay_ms": "Mouse trigger delay",
 }
 
 
