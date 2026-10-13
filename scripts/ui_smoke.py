@@ -36,10 +36,14 @@ def main():
         app._toggle_advanced()
         root.update()
         assert app.trigger_row.winfo_ismapped()
+        visible_windows = len(app._own_hwnds())
         app._open_settings()
         root.update()
         assert app.preferences_window.winfo_ismapped()
+        assert len(app._own_hwnds()) == visible_windows + 1
         app.preferences_window.withdraw()
+        root.update()
+        assert len(app._own_hwnds()) == visible_windows
         app.run_id = 123
         app.run_settings = Settings()
         app._set_running_labels()

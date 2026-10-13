@@ -882,7 +882,7 @@ class MainWindow:
     def _own_hwnds(self) -> list[int]:
         windows = [self.root, self.preferences_window, self.hotkey_window, self.editor.win if self.editor else None]
         return [winapi.user32.GetParent(w.winfo_id()) for w in windows
-                if w is not None and w.winfo_exists()]
+                if w is not None and w.winfo_exists() and w.winfo_ismapped()]
 
     def own_window_rects(self):
         return [winapi.window_rect(hwnd) for hwnd in self._own_hwnds()]
