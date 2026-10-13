@@ -233,10 +233,10 @@ class MainWindow:
         self.hold_entry.pack(side="left", padx=px((8, 4)))
         kit.muted(r, "ms").pack(side="left")
         self.burst_row = kit.frame(click)
-        kit.muted(self.burst_row, "Burst of").pack(side="left", padx=px((0, 7)))
+        kit.muted(self.burst_row, "Burst").pack(side="left", padx=px((0, 7)))
         self.burst_entry = kit.entry(self.burst_row, v["burst_count"], 4, save)
         self.burst_entry.pack(side="left")
-        kit.muted(self.burst_row, ",").pack(side="left", padx=px((1, 7)))
+        kit.muted(self.burst_row, "actions,").pack(side="left", padx=px((1, 7)))
         self.burst_gap_entry = kit.entry(self.burst_row, v["burst_gap_ms"], 5, save)
         self.burst_gap_entry.pack(side="left")
         kit.muted(self.burst_row, "ms apart").pack(side="left", padx=px((5, 0)))
@@ -260,9 +260,9 @@ class MainWindow:
         self.repeat_unit = kit.muted(r, "times")
         self.repeat_unit.pack(side="left", padx=px((5, 0)))
         self.time_row = kit.frame(limits)
-        kit.muted(self.time_row, "Or stop after").pack(side="left")
+        kit.muted(self.time_row, "Time limit").pack(side="left")
         kit.entry(self.time_row, v["time_limit_s"], 6, save).pack(side="left", padx=px((7, 4)))
-        kit.muted(self.time_row, "sec of clicking").pack(side="left")
+        kit.muted(self.time_row, "active seconds").pack(side="left")
 
         position_card, position = kit.card(body, "Position")
         r = kit.row(position, (0, 6))
@@ -363,14 +363,14 @@ class MainWindow:
     def _fit_window(self):
         self.root.update_idletasks()
         width = self.kit.px(ADVANCED_WIDTH if self.vars["show_advanced"].get() else BASIC_WIDTH)
-        screen_h = self.root.winfo_screenheight()
+        left, top, right, bottom = winapi.work_area(self.root.winfo_rootx(), self.root.winfo_rooty())
         height = min(self.run_controls.winfo_reqheight() + self.kit.px(230),
-                     screen_h - self.kit.px(80))
+                     bottom - top - self.kit.px(100))
         self.root.minsize(width - self.kit.px(20), height)
         y = self.root.winfo_y()
-        if y + height > screen_h - self.kit.px(60):  # keep the buttons above the taskbar
+        if y + height > bottom - self.kit.px(80):  # keep the buttons above the taskbar
             self.root.geometry(f"{width}x{height}+{self.root.winfo_x()}"
-                               f"+{max(0, screen_h - self.kit.px(60) - height)}")
+                               f"+{max(top, bottom - self.kit.px(80) - height)}")
         else:
             self.root.geometry(f"{width}x{height}")
 

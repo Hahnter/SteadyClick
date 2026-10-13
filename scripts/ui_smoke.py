@@ -64,6 +64,8 @@ def main():
                     app._toggle_advanced()
                 root.update()
                 left, top = root.winfo_rootx(), root.winfo_rooty()
+                work = winapi.work_area(left, top)
+                assert top + root.winfo_height() <= work[3], "Window overlaps the taskbar"
                 ImageGrab.grab(bbox=(left, top, left + root.winfo_width(), top + root.winfo_height())).save(destination / name)
         assert not failures, failures
         print("Real Tk UI checks passed; no mouse input generated.")

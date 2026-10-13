@@ -188,6 +188,16 @@ def system_scale() -> float:
         return 1.0
 
 
+def work_area(x: int, y: int) -> tuple[int, int, int, int]:
+    """Usable monitor bounds, excluding the taskbar."""
+    info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    monitor = user32.MonitorFromPoint(POINT(x, y), 2)
+    if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        raise OSError("Could not read the monitor work area.")
+    r = info.rcWork
+    return r.left, r.top, r.right, r.bottom
+
+
 # Windows (the GUI kind) -------------------------------------------------
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
