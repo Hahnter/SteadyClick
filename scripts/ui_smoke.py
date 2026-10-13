@@ -53,8 +53,10 @@ def main():
         root.update()
         assert app.advanced_notice.winfo_ismapped()
         assert "random timing" in app.advanced_summary.cget("text")
+        app.vars["burst_count"].set("invalid")
         app._reset_advanced()
         root.update()
+        assert app.vars["burst_count"].get() == "1"
         assert not app.advanced_notice.winfo_ismapped()
         assert not app.vars["randomize"].get()
         app._select_tab(True)

@@ -750,9 +750,24 @@ class MainWindow:
         if self.run_id is not None:
             return
         try:
-            s = reset_advanced_options(self._settings())
+            try:
+                current = self._settings()
+            except ValueError:
+                # Reset is also an escape hatch from invalid advanced edits.
+                basic = dict(interval_ms=self._interval_ms(), speed_unit=self.vars["speed_unit"].get(),
+                             button=LABEL_BUTTONS.get(self.button_box.get(), "Left"),
+                             click_type=self.vars["click_type"].get(), position=self.vars["position"].get(),
+                             repeat_count=int(self.vars["repeat_count"].get().strip().replace(",", "")),
+                             sequence=tuple(self.sequence), theme=self.theme_pref,
+                             show_advanced=self.vars["show_advanced"].get())
+                if basic["position"] == "Fixed":
+                    basic.update(x=int(self.vars["x"].get()), y=int(self.vars["y"].get()))
+                basic.update({name: getattr(self, name) for name, _ in HOTKEY_ROWS})
+                current = replace(self.store.current(), **basic)
+            s = reset_advanced_options(current)
+            validate(s)
         except ValueError as exc:
-            messagebox.showerror("Check your settings", str(exc), parent=self.root)
+            messagebox.showerror("Check your basic settings", str(exc), parent=self.root)
             return
         self.store.update(s)
         self._load(s)

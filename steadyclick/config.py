@@ -448,7 +448,7 @@ def active_advanced_options(s: Settings) -> list[str]:
     positioned = s.position != "Cursor"
     checks = (
         (sequence, "sequence"),
-        (not sequence and s.click_type in ("triple", "hold"), s.click_type + " clicks"),
+        (not sequence and s.click_type in ("triple", "hold"), "triple clicks" if s.click_type == "triple" else "timed holds"),
         (s.randomize, "random timing"),
         (not sequence and s.burst_count > 1, "bursts"),
         (s.trigger_button != "Off", "mouse-hold start"),
