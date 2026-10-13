@@ -1,4 +1,4 @@
-SteadyClick 2.1.1 — Windows x64
+SteadyClick 2.2.0 — Windows x64
 
 1. Extract the ZIP into a folder you can write to.
 2. Open SteadyClick.exe. No Python installation is needed.
@@ -8,9 +8,14 @@ SteadyClick 2.1.1 — Windows x64
 Speed sets actions per second. A double click produces two clicks per action.
 Stop after counts actions, or full loops when using a sequence.
 
-More options opens run limits, random timing, bursts, mouse-hold activation
-and safety controls. Settings contains appearance and tray preferences.
-To start by holding a mouse button, choose Left or Right under Start on hold.
+The app opens on Basic: speed, button, single/double click, position and count.
+Advanced contains sequences, random timing, bursts, delays and safety controls.
+Settings contains appearance, tray preferences and hotkeys.
+If Basic says Advanced options active, those options still affect clicking.
+Open Advanced to review them, or Reset advanced to return to simple playback.
+Reset keeps your saved sequence steps.
+To start by holding a mouse button, open Advanced and choose Left or Right
+under Start on hold.
 Hold it outside SteadyClick for the chosen delay. Release it to stop.
 
 Target window confines clicks to that window's visible client area. Moving

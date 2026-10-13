@@ -15,17 +15,26 @@ it came from; it does not remove those warnings.
 ## Quick start
 
 1. Set **Speed** and choose a mouse button and click type.
-2. Choose **Follow mouse**, **Fixed spot** or **Sequence**.
+2. Choose **Follow mouse** or **Fixed spot**. Set **Stop after**, or leave it at zero to keep clicking.
 3. Press **F6** to start or stop. **F7** pauses or resumes. **Esc** always stops.
 
 For a fixed spot, click **Pick spot**, then click the destination. Esc cancels.
 **Show spot** marks the saved position for three seconds.
 
-The main screen keeps the essentials together. **More options** opens the extra
-controls. **Settings** contains theme, tray and always-on-top preferences.
-Profiles stay visible in both layouts. Run settings lock while clicking.
+The app opens on **Basic**: speed, mouse button, single/double click, position
+and repeat count. **Advanced** adds sequences, triple clicks, timed holds,
+random timing, bursts, start delay, time limits, window targeting and safety.
+**Settings** contains hotkeys, theme, tray and always-on-top preferences.
+Both tabs use the same compact window; Advanced scrolls for extra controls.
+Profiles and run buttons stay visible across both tabs. Run settings lock while clicking.
 
-![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.1.1/screenshot.png)
+Changing tabs keeps your setup. When hidden options affect playback, Basic
+shows **Advanced options active** and names them. **Open Advanced** reviews
+them; **Reset advanced** returns to simple playback without deleting saved
+sequence steps or changing your speed, button, spot or repeat count. Safety
+protections return to their defaults. Existing profiles are preserved.
+
+![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.2.0/screenshot.png)
 
 ## Click options
 
@@ -49,11 +58,11 @@ achievable action rate.
 **Show details** displays measured actions/sec, average interval, timing variation
 and time remaining. Sequence mode shows its loop and step instead.
 
-![SteadyClick extra options](https://github.com/Hahnter/SteadyClick/releases/download/v2.1.1/screenshot-advanced.png)
+![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.2.0/screenshot-advanced.png)
 
 ## Start on hold
 
-Open **More options**. Under **Click**, set **Start on hold** to **Left** or
+Open **Advanced**. Under **Click**, set **Start on hold** to **Left** or
 **Right** and choose a delay (500 ms by default). Hold that physical button
 outside SteadyClick to start. Release it to stop, including during a start delay
 or pause. The separate **Start delay** applies after the hold delay.
@@ -69,7 +78,7 @@ Manual Start and hotkey runs work independently.
 
 ## Sequences
 
-Choose **Sequence**, then **Edit sequence**. Add spots manually or click
+Open **Advanced**, choose **Sequence**, then **Edit sequence**. Add spots manually or click
 **Record** to capture mouse clicks and their timing. Esc or **Stop recording**
 finishes. Clicks on SteadyClick windows are ignored; keyboard input is not recorded.
 
@@ -123,14 +132,14 @@ Compare the hash with `SHA256SUMS.txt` from the same release:
 
 ```powershell
 Get-FileHash .\SteadyClick.exe -Algorithm SHA256
-Get-FileHash .\SteadyClick-2.1.1-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SteadyClick-2.2.0-windows-x64.zip -Algorithm SHA256
 ```
 
 With [GitHub CLI](https://cli.github.com/), verify build provenance:
 
 ```powershell
 gh attestation verify SteadyClick.exe --repo Hahnter/SteadyClick
-gh attestation verify SteadyClick-2.1.1-windows-x64.zip --repo Hahnter/SteadyClick
+gh attestation verify SteadyClick-2.2.0-windows-x64.zip --repo Hahnter/SteadyClick
 ```
 
 ## Run from source
@@ -151,7 +160,7 @@ For the release dependency set, use Python 3.14 on Windows x64:
 ```powershell
 .\.venv\Scripts\python -m pip install -r requirements-build.txt
 .\.venv\Scripts\python -m unittest discover -s tests -v
-.\.venv\Scripts\python scripts/check_version.py v2.1.1
+.\.venv\Scripts\python scripts/check_version.py v2.2.0
 .\.venv\Scripts\python scripts/ui_smoke.py
 .\.venv\Scripts\python -m PyInstaller --noconfirm SteadyClick.spec
 .\.venv\Scripts\python scripts/exe_smoke.py dist/SteadyClick.exe

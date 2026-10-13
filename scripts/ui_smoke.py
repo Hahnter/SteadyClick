@@ -21,6 +21,11 @@ def main():
         assert app.profile_bar.winfo_ismapped()
         assert not app.xy_row.winfo_ismapped()
         assert not app.trigger_row.winfo_ismapped()
+        assert not app.vars["show_advanced"].get()
+        assert app.repeat_row.winfo_ismapped()
+        assert not app.position_radios[2].winfo_ismapped()
+        assert not app.type_radios[2].winfo_ismapped()
+        assert not app.advanced_notice.winfo_ismapped()
         assert app.start_btn.winfo_rooty() + app.start_btn.winfo_height() <= root.winfo_rooty() + root.winfo_height()
         app.vars["position"].set("Fixed")
         app._position_changed()
@@ -29,13 +34,29 @@ def main():
         app.vars["position"].set("Sequence")
         app._position_changed()
         root.update()
-        assert app.seq_row.winfo_ismapped()
+        assert not app.seq_row.winfo_ismapped()
+        assert app.advanced_notice.winfo_ismapped()
         assert not app.base_speed_row.winfo_ismapped()
         app.vars["position"].set("Cursor")
         app._position_changed()
-        app._toggle_advanced()
+        app._select_tab(not app.vars["show_advanced"].get())
         root.update()
         assert app.trigger_row.winfo_ismapped()
+        assert app.position_radios[2].winfo_ismapped()
+        assert app.type_radios[2].winfo_ismapped()
+        assert not app.advanced_notice.winfo_ismapped()
+        app.vars["randomize"].set(True)
+        app._random_changed()
+        app._select_tab(False)
+        root.update()
+        assert app.advanced_notice.winfo_ismapped()
+        assert "random timing" in app.advanced_summary.cget("text")
+        app._reset_advanced()
+        root.update()
+        assert not app.advanced_notice.winfo_ismapped()
+        assert not app.vars["randomize"].get()
+        app._select_tab(True)
+        root.update()
         visible_windows = len(app._own_hwnds())
         app._open_settings()
         root.update()
@@ -49,11 +70,13 @@ def main():
         app._set_running_labels()
         app._set_running_labels()  # repeated updates must not lose original states
         assert str(app.interval_entry.cget("state")) == "disabled"
+        assert app.tabs.tab(0, "state") == "disabled"
         app.run_id = None
         app._set_idle_labels()
         assert str(app.interval_entry.cget("state")) == "normal"
         assert str(app.trigger_box.cget("state")) == "readonly"
-        app._toggle_advanced()
+        assert app.tabs.tab(0, "state") == "normal"
+        app._select_tab(not app.vars["show_advanced"].get())
         root.update()
         if "--screenshots" in sys.argv:
             from PIL import ImageGrab
@@ -61,7 +84,7 @@ def main():
             destination.mkdir(exist_ok=True)
             for advanced, name in ((False, "screenshot.png"), (True, "screenshot-advanced.png")):
                 if app.vars["show_advanced"].get() != advanced:
-                    app._toggle_advanced()
+                    app._select_tab(not app.vars["show_advanced"].get())
                 root.update()
                 left, top = root.winfo_rootx(), root.winfo_rooty()
                 work = winapi.work_area(left, top)

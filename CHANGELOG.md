@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.0
+
+- Replaced More options with Basic and Advanced tabs. New sessions open on Basic.
+- Basic shows speed, mouse button, single/double click, position and repeat count.
+- Advanced contains sequences, triple clicks, holds and additional run controls.
+- Basic lists active advanced options, with Open Advanced and Reset advanced actions.
+- Reset preserves saved sequence steps and basic choices while restoring safety defaults.
+- Moved hotkey editing into Settings. Status, profiles and run buttons stay visible.
+- Corrected the safety-cap label to individual clicks/sec.
+- Updated documentation, Windows GUI checks and screenshots for the tab layout.
+
 ## 2.1.1
 
 ### Fixed

@@ -440,3 +440,34 @@ def load_store(path: Path | None = None, legacy_scale: float = 1.0) -> Store:
 
 def save_store(store: Store, path: Path | None = None) -> None:
     write_json(path or config_path(), store.to_json())
+
+
+def active_advanced_options(s: Settings) -> list[str]:
+    """Describe advanced settings that change playback, not merely saved values."""
+    sequence = s.position == "Sequence"
+    positioned = s.position != "Cursor"
+    checks = (
+        (sequence, "sequence"),
+        (not sequence and s.click_type in ("triple", "hold"), s.click_type + " clicks"),
+        (s.randomize, "random timing"),
+        (not sequence and s.burst_count > 1, "bursts"),
+        (s.trigger_button != "Off", "mouse-hold start"),
+        (s.start_delay_s > 0, "start delay"),
+        (s.time_limit_s > 0, "time limit"),
+        (positioned and s.spread_px > 0, "position variation"),
+        (positioned and s.return_cursor, "cursor return"),
+        (s.use_window, "target window"),
+        (positioned and s.pause_on_move, "pause on movement"),
+        (not s.speed_guard, "speed cap off"),
+        (not s.corner_failsafe, "corner stop off"),
+    )
+    return [label for enabled, label in checks if enabled]
+
+
+def reset_advanced_options(s: Settings) -> Settings:
+    """Return to simple playback while preserving basic choices and saved steps."""
+    return replace(s, position="Cursor" if s.position == "Sequence" else s.position,
+                   click_type=s.click_type if s.click_type in ("single", "double") else "single",
+                   randomize=False, burst_count=1, trigger_button="Off", start_delay_s=0,
+                   time_limit_s=0, spread_px=0, return_cursor=False, use_window=False,
+                   pause_on_move=False, resume_after_s=0, speed_guard=True, corner_failsafe=True)

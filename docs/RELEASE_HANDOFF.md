@@ -1,4 +1,17 @@
-# SteadyClick 2.1.1 handoff
+# SteadyClick 2.2.0 handoff
+
+## 2.2.0 tab update
+
+Basic and Advanced now share one settings model, with real notebook tabs.
+Both tabs keep one compact window width, with scrolling for Advanced.
+Every launch opens Basic without discarding existing profile options.
+Advanced options that affect playback appear in a Basic notice. Reset advanced
+keeps saved sequence steps and basic choices, and restores safety defaults.
+Hotkeys moved into Settings. Tabs and reset lock during playback.
+The Windows GUI smoke check covers both tabs, notices, reset and run locking.
+Config regression tests cover active-option detection and preservation during reset.
+
+## Previous 2.1.1 safety update
 
 ## Scope
 

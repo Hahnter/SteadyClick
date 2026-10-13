@@ -17,7 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .. import icon, winapi
 from ..config import (APP, GUARD_MIN_INTERVAL_MS, Settings, Step, Store, check_field, clean_name,
-                      effective_min_interval_ms, export_profile, import_profile, load_store,
+                      active_advanced_options, reset_advanced_options, effective_min_interval_ms, export_profile, import_profile, load_store,
                       read_json, save_store, validate, write_json)
 from ..engine import Engine, State
 from ..hotkeys import HotkeyListener, format_hotkey
@@ -50,7 +50,7 @@ FIELD_NAMES = {"variance_ms": "random variance", "hold_ms": "hold time",
                "start_delay_s": "start delay", "repeat_count": "stop-after count",
                "time_limit_s": "time limit", "spread_px": "spread", "x": "X", "y": "Y",
                "trigger_delay_ms": "mouse trigger delay"}
-BASIC_WIDTH, ADVANCED_WIDTH = 540, 900
+BASIC_WIDTH, ADVANCED_WIDTH = 540, 540
 
 
 def fmt_number(value: float, places: int = 2) -> str:
@@ -75,7 +75,7 @@ class MainWindow:
         self.scale = root.winfo_fpixels("1i") / 96.0
         self.store = store or load_store(legacy_scale=winapi.system_scale())
         self._save = save
-        s = self.store.current()
+        s = replace(self.store.current(), show_advanced=False)
         for field, _title in HOTKEY_ROWS:
             setattr(self, field, getattr(s, field))
         self.random_mode = s.random_mode
@@ -153,9 +153,6 @@ class MainWindow:
         top = tk.Frame(shell, bg=c["bg"])
         top.pack(fill="x")
         kit.label(top, APP, 19, bold=True, bg=c["bg"]).pack(side="left")
-        self.hotkey_btn = kit.small_button(top, "", self._open_hotkeys, bold=True)
-        self.hotkey_btn.config(padx=px(10), pady=px(5))
-        self.hotkey_btn.pack(side="right")
         kit.small_button(top, "Settings", self._open_settings).pack(side="right", padx=px(6))
         self.profile_bar = tk.Frame(shell, bg=c["bg"])
         self.profile_bar.pack(fill="x", pady=px((6, 0)))
@@ -177,9 +174,27 @@ class MainWindow:
         self.count_label = kit.label(line, "0 clicks", bold=True, bg=c["strip"])
         self.count_label.pack(side="right")
         self.stats_label = kit.label(inner, "", 9, c["muted"], bg=c["strip"])
+        self.advanced_notice = tk.Frame(shell, bg=c["strip"])
+        self.advanced_notice.pack(fill="x", pady=px((0, 8)))
+        self.advanced_summary = kit.label(self.advanced_notice, "", 9, c["warn"], bg=c["strip"],
+                                          wraplength=px(440), justify="left")
+        self.advanced_summary.pack(anchor="w", padx=px(10), pady=px((6, 2)))
+        notice_buttons = tk.Frame(self.advanced_notice, bg=c["strip"])
+        notice_buttons.pack(anchor="w", padx=px(10), pady=px((0, 6)))
+        self.review_advanced_btn = kit.small_button(notice_buttons, "Open Advanced", lambda: self._select_tab(True))
+        self.review_advanced_btn.pack(side="left")
+        self.reset_advanced_btn = kit.small_button(notice_buttons, "Reset advanced", self._reset_advanced)
+        self.reset_advanced_btn.pack(side="left", padx=px((6, 0)))
 
-        scroll_area = tk.Frame(shell, bg=c["bg"])
-        scroll_area.pack(fill="both", expand=True)
+        self.tabs = ttk.Notebook(shell)
+        self.tab_pages = [tk.Frame(self.tabs, bg=c["bg"]) for _ in range(2)]
+        for page, name in zip(self.tab_pages, ("Basic", "Advanced")):
+            self.tabs.add(page, text=name)
+        self.tabs.pack(fill="both", expand=True)
+        self.tabs.bind("<<NotebookTabChanged>>", self._tab_changed)
+        self.scroll_area = scroll_area = tk.Frame(self.tabs, bg=c["bg"])
+        scroll_area.pack(in_=self.tab_pages[0], fill="both", expand=True)
+        scroll_area.lift(self.tab_pages[0])
         self.body_canvas = canvas = tk.Canvas(scroll_area, bg=c["bg"], highlightthickness=0)
         scrollbar = ttk.Scrollbar(scroll_area, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
@@ -231,7 +246,8 @@ class MainWindow:
             radio.pack(side="left")
         self.hold_entry = kit.entry(r, v["hold_ms"], 6, save)
         self.hold_entry.pack(side="left", padx=px((8, 4)))
-        kit.muted(r, "ms").pack(side="left")
+        self.hold_unit = kit.muted(r, "ms")
+        self.hold_unit.pack(side="left")
         self.burst_row = kit.frame(click)
         kit.muted(self.burst_row, "Burst").pack(side="left", padx=px((0, 7)))
         self.burst_entry = kit.entry(self.burst_row, v["burst_count"], 4, save)
@@ -251,11 +267,12 @@ class MainWindow:
         self.trigger_note = kit.muted(click, "Hold to start. Release to stop.")
 
         limits_card, limits = kit.card(body, "Run limits", "0 = unlimited")
-        r = kit.row(limits)
-        kit.muted(r, "Start delay").pack(side="left")
-        kit.entry(r, v["start_delay_s"], 5, save).pack(side="left", padx=px((7, 4)))
-        kit.muted(r, "sec").pack(side="left")
-        kit.muted(r, "Stop after").pack(side="left", padx=px((20, 7)))
+        self.start_delay_row = kit.frame(limits)
+        kit.muted(self.start_delay_row, "Start delay").pack(side="left")
+        kit.entry(self.start_delay_row, v["start_delay_s"], 5, save).pack(side="left", padx=px((7, 4)))
+        kit.muted(self.start_delay_row, "sec (0 = no delay)").pack(side="left")
+        r = self.repeat_row = kit.row(limits)
+        kit.muted(r, "Stop after").pack(side="left")
         kit.entry(r, v["repeat_count"], 8, save).pack(side="left")
         self.repeat_unit = kit.muted(r, "times")
         self.repeat_unit.pack(side="left", padx=px((5, 0)))
@@ -266,10 +283,12 @@ class MainWindow:
 
         position_card, position = kit.card(body, "Position")
         r = kit.row(position, (0, 6))
+        self.position_radios = []
         for title, value in (("Follow mouse", "Cursor"), ("Fixed spot", "Fixed"),
                              ("Sequence", "Sequence")):
-            kit.radio(r, title, v["position"], value, self._position_changed).pack(
-                side="left", padx=px((0, 10)))
+            radio = kit.radio(r, title, v["position"], value, self._position_changed)
+            radio.pack(side="left", padx=px((0, 10)))
+            self.position_radios.append(radio)
         self.xy_row = kit.frame(position)
         kit.muted(self.xy_row, "X").pack(side="left", padx=px((0, 4)))
         self.x_entry = kit.entry(self.xy_row, v["x"], 6, save)
@@ -308,7 +327,7 @@ class MainWindow:
         safety_card, safety = kit.card(body, "Safety")
         kit.check(safety, "Stop at screen corners", v["corner_failsafe"],
                   save).pack(anchor="w")
-        kit.check(safety, f"Cap speed at {ms_to_cps(GUARD_MIN_INTERVAL_MS):g} actions/sec",
+        kit.check(safety, f"Cap speed at {ms_to_cps(GUARD_MIN_INTERVAL_MS):g} clicks/sec",
                   v["speed_guard"], self._guard_changed).pack(anchor="w", pady=px((4, 0)))
         kit.check(safety, "Pause when I move the mouse",
                   v["pause_on_move"], self._move_pause_changed).pack(anchor="w", pady=px((4, 0)))
@@ -324,6 +343,8 @@ class MainWindow:
         preferences.protocol("WM_DELETE_WINDOW", preferences.withdraw)
         app_card, app = kit.card(preferences, "Settings")
         app_card.pack(fill="both", expand=True, padx=px(12), pady=px(12))
+        self.hotkey_btn = kit.small_button(app, "Hotkeys", self._open_hotkeys, bold=True)
+        self.hotkey_btn.pack(anchor="w", pady=px((0, 8)))
         kit.check(app, "Always on top", v["always_on_top"], self._topmost_changed).pack(anchor="w")
         r = kit.row(app)
         kit.muted(r, "Theme").pack(side="left", padx=px((0, 7)))
@@ -334,7 +355,7 @@ class MainWindow:
         if not self._tray_supported():
             tray.config(state="disabled", text="Minimize to tray (unavailable in this Python build)")
 
-        self.basic_cards = (speed_card, click_card, position_card)
+        self.basic_cards = (speed_card, click_card, position_card, limits_card)
         self.layout_left = (speed_card, click_card, limits_card, safety_card)
         self.layout_right = (position_card,)
 
@@ -342,8 +363,7 @@ class MainWindow:
         footer.pack(fill="x", pady=px((1, 7)))
         self.details_btn = kit.link(footer, "Show details", self._toggle_details)
         self.details_btn.pack(side="left")
-        self.advanced_btn = kit.link(footer, "", self._toggle_advanced)
-        self.advanced_btn.pack(side="left", padx=px((12, 0)))
+
         kit.label(footer, "Esc = stop", 9, c["muted"], bg=c["bg"]).pack(side="right")
 
         buttons = tk.Frame(shell, bg=c["bg"])
@@ -364,7 +384,7 @@ class MainWindow:
         self.root.update_idletasks()
         width = self.kit.px(ADVANCED_WIDTH if self.vars["show_advanced"].get() else BASIC_WIDTH)
         left, top, right, bottom = winapi.work_area(self.root.winfo_rootx(), self.root.winfo_rooty())
-        height = min(self.run_controls.winfo_reqheight() + self.kit.px(230),
+        height = min(self.run_controls.winfo_reqheight() + self.kit.px(260) + (self.advanced_notice.winfo_reqheight() if self.advanced_notice.winfo_manager() else 0),
                      bottom - top - self.kit.px(100))
         self.root.minsize(width - self.kit.px(20), height)
         y = self.root.winfo_y()
@@ -404,14 +424,19 @@ class MainWindow:
             visit(self.run_controls)
             visit(self.preferences_window)
             self.profile_menu_btn.config(state="disabled")
-            self.advanced_btn.config(state="disabled")
+            self.tabs.tab(0 if self.vars["show_advanced"].get() else 1, state="disabled")
+            self.review_advanced_btn.config(state="disabled")
+            self.reset_advanced_btn.config(state="disabled")
         else:
             for widget, state in self.locked_widgets.items():
                 if widget.winfo_exists():
                     widget.configure(state=state)
             self.locked_widgets.clear()
             self.profile_menu_btn.config(state="normal")
-            self.advanced_btn.config(state="normal")
+            for page in self.tab_pages:
+                self.tabs.tab(page, state="normal")
+            self.review_advanced_btn.config(state="normal")
+            self.reset_advanced_btn.config(state="normal")
 
     # Settings <-> widgets -----------------------------------------------
 
@@ -503,6 +528,7 @@ class MainWindow:
             self._save(self.store)
         except (ValueError, OSError):
             pass  # Start reports problems; don't nag while the user is typing.
+        self._update_advanced_notice()
 
     # Reactions ----------------------------------------------------------
 
@@ -599,7 +625,7 @@ class MainWindow:
         advanced = self.vars["show_advanced"].get()
         for row in (self.xy_row, self.seq_row, self.extras_row, self.window_rows):
             row.pack_forget()
-        if sequence:
+        if sequence and advanced:
             self.seq_row.pack(fill="x")
         elif not cursor:
             self.xy_row.pack(fill="x")
@@ -618,7 +644,7 @@ class MainWindow:
         for widget in (*self.type_radios, self.burst_entry, self.burst_gap_entry,
                        self.interval_entry, *self.unit_radios):
             widget.config(state=click_state)
-        if sequence:
+        if sequence and advanced:
             self.click_note.pack(anchor="w", pady=self.kit.px((8, 0)))
         else:
             self.click_note.pack_forget()
@@ -631,6 +657,7 @@ class MainWindow:
         self.focus_check.config(state="normal" if self.vars["use_window"].get() else "disabled")
         self._type_changed(save=False)
         self._random_changed(save=False)
+        self._update_advanced_notice()
         if save:
             self._save_if_valid()
 
@@ -684,38 +711,85 @@ class MainWindow:
             self._rebuild()
         self.root.after(3000, self._watch_system_theme)
 
-    def _toggle_advanced(self):
-        self.vars["show_advanced"].set(not self.vars["show_advanced"].get())
-        self._layout(self.vars["show_advanced"].get())
+    def _tab_changed(self, _event=None):
+        advanced = self.tabs.select() == str(self.tab_pages[1])
+        if advanced != self.vars["show_advanced"].get():
+            self._select_tab(advanced)
+
+    def _select_tab(self, advanced):
+        if self.run_id is not None:
+            return
+        self.vars["show_advanced"].set(advanced)
+        self._layout(advanced)
         self._position_changed(save=False)
+        self.body_canvas.yview_moveto(0)
         self._fit_window()
         self._save_if_valid()
 
+    def _update_advanced_notice(self):
+        try:
+            s = self._settings()
+        except ValueError:
+            s = self.store.current()
+        options = active_advanced_options(s)
+        visible = bool(options) and not self.vars["show_advanced"].get()
+        self.advanced_summary.config(text="Advanced options active: " + ", ".join(options))
+        was_visible = bool(self.advanced_notice.winfo_manager())
+        if visible:
+            self.advanced_notice.pack(fill="x", pady=self.kit.px((0, 8)), before=self.tabs)
+        else:
+            self.advanced_notice.pack_forget()
+        if visible != was_visible:
+            self._fit_window()
+
+    def _reset_advanced(self):
+        if self.run_id is not None:
+            return
+        try:
+            s = reset_advanced_options(self._settings())
+        except ValueError as exc:
+            messagebox.showerror("Check your settings", str(exc), parent=self.root)
+            return
+        self.store.update(s)
+        self._load(s)
+        self._persist()
+
     def _layout(self, advanced: bool):
-        """Basic mode is one column of the essentials; More options adds a second column."""
+        """Two tabs share the same settings; changing tabs never resets a setup."""
+        self.tabs.select(self.tab_pages[int(advanced)])
+        self.scroll_area.pack_forget()
+        self.scroll_area.pack(in_=self.tab_pages[int(advanced)], fill="both", expand=True)
+        self.scroll_area.lift(self.tab_pages[int(advanced)])
+        for radio in self.type_radios[2:]:
+            radio.pack_forget()
+            if advanced:
+                radio.pack(side="left")
+        for widget in (self.hold_entry, self.hold_unit):
+            widget.pack_forget()
+            if advanced:
+                widget.pack(side="left", padx=self.kit.px(4))
+        self.position_radios[2].pack_forget()
+        if advanced:
+            self.position_radios[2].pack(side="left", padx=self.kit.px((0, 10)))
         for widget in (*self.layout_left, *self.layout_right, *self.columns):
             widget.pack_forget()
-        for row in (self.time_row, self.burst_row, self.trigger_row, self.trigger_note, self.random_row):
+        for row in (self.start_delay_row, self.time_row, self.burst_row, self.trigger_row, self.trigger_note, self.random_row):
             row.pack_forget()
             if advanced:
                 row.pack(fill="x", pady=self.kit.px((8, 0)))
         if advanced:
             self.click_note.pack_forget()
         left, right = self.columns
-        if advanced:
-            left.pack(side="left", fill="both", expand=True, padx=self.kit.px((0, 3)))
-            right.pack(side="left", fill="both", expand=True, padx=self.kit.px((3, 0)))
-            stacks = ((left, self.layout_left), (right, self.layout_right))
-
-        else:
-            left.pack(fill="x")
-            stacks = ((left, self.basic_cards),)
+        left.pack(fill="x")
+        cards = (self.layout_left[0], self.layout_left[1], self.layout_right[0],
+                 self.layout_left[2], self.layout_left[3]) if advanced else self.basic_cards
+        stacks = ((left, cards),)
 
         for column, cards in stacks:
             for card in cards:
                 card.pack(in_=column, fill="x", pady=self.kit.px((0, 6)))
                 card.lift(column)  # cards were created before the column frames
-        self.advanced_btn.config(text="Fewer options" if advanced else "More options")
+
 
     def _set_idle_labels(self):
         c = self.c
@@ -1086,11 +1160,11 @@ class MainWindow:
         ranged = s.randomize and s.random_mode == "range" and s.position != "Sequence"
         if ranged and s.range_min_ms < effective_min_interval_ms(s):
             raise ValueError(f"The shortest wait is below the {GUARD_MIN_INTERVAL_MS:g} ms speed "
-                             "cap. Raise it, or turn off the cap under More options > Safety.")
+                             "cap. Raise it, or turn off the cap under Advanced > Safety.")
         if not ranged and s.position != "Sequence" and s.interval_ms < effective_min_interval_ms(s):
             raise ValueError(f"{fmt_number(ms_to_cps(s.interval_ms), 1)} clicks/sec is above the "
                              f"speed cap of {ms_to_cps(GUARD_MIN_INTERVAL_MS):g}. Lower the speed, "
-                             "or turn off the cap under More options > Safety.")
+                             "or turn off the cap under Advanced > Safety.")
         if s.position == "Sequence" and not s.sequence:
             raise ValueError("The sequence has no steps yet. Click Edit sequence to add some.")
         if s.use_window:
