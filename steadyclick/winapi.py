@@ -299,6 +299,16 @@ class WindowFinder:
         return bool(hwnd) and user32.GetForegroundWindow() == hwnd and not user32.IsIconic(hwnd)
 
     @staticmethod
+    def contains(hwnd, x: int, y: int) -> bool:
+        """Require a client-area point belonging to this window, not an overlay."""
+        local_x, local_y = screen_to_client(hwnd, x, y)
+        rect = RECT()
+        if not user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
+            raise OSError("Could not read the target window bounds.")
+        return (rect.left <= local_x < rect.right and rect.top <= local_y < rect.bottom
+                and window_at(x, y) == hwnd)
+
+    @staticmethod
     def to_screen(hwnd, x: int, y: int) -> tuple[int, int]:
         point = POINT(x, y)
         if not user32.ClientToScreen(hwnd, ctypes.byref(point)):

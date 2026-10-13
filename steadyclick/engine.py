@@ -72,6 +72,9 @@ class _Run:
         self.held: set[str] = set()
         self.paused_s = 0.0  # time excluded from the time limit
         self.scheduler: Scheduler | None = None
+        self.limit_at = None
+        self.started: float | None = None
+        self.last_press: float | None = None
 
 
 class Engine:
@@ -187,9 +190,10 @@ class Engine:
             min_ms = effective_min_interval_ms(s)
             sequence = s.position == "Sequence"
             burst = 1 if sequence else s.burst_count
-            started = self._clock()
+            started = run.started = self._clock()
             run.scheduler = scheduler = Scheduler(started)
             limit_at = (lambda: started + run.paused_s + s.time_limit_s) if s.time_limit_s else None
+            run.limit_at = limit_at
             last_progress = 0.0
             index = 0
             while True:
@@ -242,6 +246,8 @@ class Engine:
                     self._mouse.release(button)
                 except OSError:
                     pass
+            if run.started is not None:
+                stats.active_s = max(0.0, self._clock() - run.started - run.paused_s)
             self._timer(False)
             with self._cond:
                 self._state = State.IDLE
@@ -317,16 +323,37 @@ class Engine:
                 self._paused = False
                 self._paused_by_mouse = False
 
-    def _hold(self, seconds: float) -> None:
-        """Wait inside an action. Stop interrupts it; pause waits for the action to end."""
+    def _hold(self, run: _Run, seconds: float) -> None:
+        """Wait within an action, checking Stop, time limits and screen corners."""
         end = self._clock() + seconds
-        with self._cond:
-            while not self._stop_reason:
-                remaining = end - self._clock()
-                if remaining <= 0:
-                    return
+        while True:
+            with self._cond:
+                if self._stop_reason:
+                    raise _Stop(self._stop_reason)
+                if run.limit_at and self._clock() >= run.limit_at():
+                    raise _Stop("Time limit reached")
+            self._check_failsafe(run.s)
+            if run.s.use_window:
+                self._check_target(run)
+            remaining = end - self._clock()
+            if remaining <= 0:
+                return
+            with self._cond:
                 self._cond.wait(min(remaining, WAIT_SLICE_S))
-            raise _Stop(self._stop_reason)
+
+    def _check_target(self, run: _Run) -> None:
+        hwnd = self._find_window(run.s)
+        if run.s.focus_guard and not self._windows.in_front(hwnd):
+            raise _Stop("Stopped: target window lost focus during an action")
+        if not self._windows.contains(hwnd, *self._mouse.position()):
+            raise _Stop("Stopped: cursor is outside the target window")
+
+    def _before_press(self, run: _Run) -> None:
+        if run.s.speed_guard and run.last_press is not None:
+            gap = effective_min_interval_ms(run.s) / 1000.0
+            self._hold(run, max(0.0, run.last_press + gap - self._clock()))
+        self._hold(run, 0.0)
+        run.last_press = self._clock()
 
     def _check_failsafe(self, s: Settings) -> None:
         if not s.corner_failsafe:
@@ -392,18 +419,20 @@ class Engine:
         try:
             for repeat in range(burst):
                 if repeat:
-                    self._hold(s.burst_gap_ms / 1000.0)
+                    self._hold(run, s.burst_gap_ms / 1000.0)
                 if step.click_type == "hold":
+                    self._before_press(run)
                     self._mouse.press(step.button)
                     held.add(step.button)
                     stats.clicks += 1
-                    self._hold(step.hold_ms / 1000.0)
+                    self._hold(run, step.hold_ms / 1000.0)
                     self._mouse.release(step.button)
                     held.discard(step.button)
                     continue
                 for index in range(CLICKS[step.click_type]):
                     if index:
-                        self._hold(MULTI_CLICK_GAP_S)
+                        self._hold(run, MULTI_CLICK_GAP_S)
+                    self._before_press(run)
                     self._mouse.press(step.button)
                     held.add(step.button)
                     self._mouse.release(step.button)

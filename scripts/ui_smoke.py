@@ -1,0 +1,71 @@
+"""Exercise the real Tk interface on Windows without generating mouse input."""
+from pathlib import Path
+import sys
+import tkinter as tk
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from steadyclick import winapi
+from steadyclick.config import Settings, Store
+from steadyclick.ui.main import MainWindow
+
+
+def main():
+    winapi.enable_dpi_awareness()
+    root = tk.Tk()
+    failures = []
+    root.report_callback_exception = lambda *args: failures.append(args)
+    app = MainWindow(root, Store(app=Settings(theme="dark")), save=lambda _: None)
+    try:
+        root.geometry("+20+20")
+        root.update()
+        assert app.profile_bar.winfo_ismapped()
+        assert not app.xy_row.winfo_ismapped()
+        assert not app.trigger_row.winfo_ismapped()
+        assert app.start_btn.winfo_rooty() + app.start_btn.winfo_height() <= root.winfo_rooty() + root.winfo_height()
+        app.vars["position"].set("Fixed")
+        app._position_changed()
+        root.update()
+        assert app.xy_row.winfo_ismapped()
+        app.vars["position"].set("Sequence")
+        app._position_changed()
+        root.update()
+        assert app.seq_row.winfo_ismapped()
+        assert not app.base_speed_row.winfo_ismapped()
+        app.vars["position"].set("Cursor")
+        app._position_changed()
+        app._toggle_advanced()
+        root.update()
+        assert app.trigger_row.winfo_ismapped()
+        app._open_settings()
+        root.update()
+        assert app.preferences_window.winfo_ismapped()
+        app.preferences_window.withdraw()
+        app.run_id = 123
+        app.run_settings = Settings()
+        app._set_running_labels()
+        app._set_running_labels()  # repeated updates must not lose original states
+        assert str(app.interval_entry.cget("state")) == "disabled"
+        app.run_id = None
+        app._set_idle_labels()
+        assert str(app.interval_entry.cget("state")) == "normal"
+        assert str(app.trigger_box.cget("state")) == "readonly"
+        app._toggle_advanced()
+        root.update()
+        if "--screenshots" in sys.argv:
+            from PIL import ImageGrab
+            destination = Path("dist")
+            destination.mkdir(exist_ok=True)
+            for advanced, name in ((False, "screenshot.png"), (True, "screenshot-advanced.png")):
+                if app.vars["show_advanced"].get() != advanced:
+                    app._toggle_advanced()
+                root.update()
+                left, top = root.winfo_rootx(), root.winfo_rooty()
+                ImageGrab.grab(bbox=(left, top, left + root.winfo_width(), top + root.winfo_height())).save(destination / name)
+        assert not failures, failures
+        print("Real Tk UI checks passed; no mouse input generated.")
+    finally:
+        app.close()
+
+
+if __name__ == "__main__":
+    main()

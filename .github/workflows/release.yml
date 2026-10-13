@@ -1,23 +1,27 @@
 name: Release
 
-# Builds SteadyClick.exe from a version tag (e.g. v2.0.0), publishes its
-# SHA-256 checksum and a signed build provenance attestation, and attaches
-# both to a published GitHub release after tests and the build succeed.
-
+# Tag releases remain supported. A version change on main builds and validates
+# the release before creating its matching tag and publishing the ZIP.
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: [version_info.txt]
 
 permissions:
   contents: read
+
+concurrency:
+  group: steadyclick-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-latest
     permissions:
-      contents: write      # create the draft release
-      id-token: write      # sign the attestation
-      attestations: write  # store the attestation
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,29 +30,43 @@ jobs:
         with:
           python-version: "3.14"
       - run: python -m pip install -r requirements-build.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python -m PyInstaller --noconfirm SteadyClick.spec
-      - name: Checksum
+      - name: Check version
         shell: pwsh
         run: |
-          $hash = (Get-FileHash dist/SteadyClick.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  SteadyClick.exe" | Out-File -Encoding ascii -NoNewline dist/SteadyClick.exe.sha256
-          Get-Content dist/SteadyClick.exe.sha256
+          $tag = python -c "from steadyclick import __version__; print('v' + __version__)"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw 'Tag and app version disagree'
+          }
+          python scripts/check_version.py $tag
+          if ($LASTEXITCODE -ne 0) { throw 'Version validation failed' }
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - run: python -m unittest discover -s tests -v
+      - run: python scripts/ui_smoke.py --screenshots
+      - run: python -m PyInstaller --noconfirm SteadyClick.spec
+      - run: python scripts/exe_smoke.py dist/SteadyClick.exe
+      - run: python scripts/package_release.py
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/SteadyClick.exe
+          subject-path: |
+            dist/SteadyClick.exe
+            dist/SteadyClick-*-windows-x64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SteadyClick-${{ github.ref_name }}
-          path: |
-            dist/SteadyClick.exe
-            dist/SteadyClick.exe.sha256
+          name: SteadyClick-${{ env.RELEASE_TAG }}
+          path: dist/*
       - name: Publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$env:TAG" dist/SteadyClick.exe dist/SteadyClick.exe.sha256 `
-            --repo "${{ github.repository }}" --verify-tag --generate-notes --title "SteadyClick $($env:TAG.TrimStart('v'))" `
-            --notes "Built by GitHub Actions from $env:TAG. Verify with: gh attestation verify SteadyClick.exe --repo ${{ github.repository }}"
+          if ($env:GITHUB_REF_TYPE -ne 'tag') {
+            gh api --method POST "repos/${{ github.repository }}/git/refs" `
+              -f "ref=refs/tags/$env:RELEASE_TAG" -f "sha=${{ github.sha }}"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the release tag' }
+          }
+          $zip = (Get-ChildItem dist/SteadyClick-*-windows-x64.zip).FullName
+          gh release create "$env:RELEASE_TAG" dist/SteadyClick.exe dist/SteadyClick.exe.sha256 `
+            "$zip" dist/SHA256SUMS.txt dist/screenshot.png dist/screenshot-advanced.png `
+            --repo "${{ github.repository }}" --verify-tag --title "SteadyClick $($env:RELEASE_TAG.TrimStart('v'))" `
+            --notes-file dist/release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

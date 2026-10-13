@@ -1,0 +1,51 @@
+# SteadyClick 2.1.1 handoff
+
+## Scope
+
+Review baseline: 592ed0cdb8f9183d62a78368eb28d3220b8a4ac1 (v2.1.0).
+The review reproduced three safety inconsistencies: target-window cursor runs
+could click elsewhere, bursts exceeded the individual-click speed cap, and
+long actions overran time limits and delayed corner stopping.
+
+## Implementation
+
+- Engine checks target ownership/client bounds and safety conditions before
+  each press and during waits inside actions. Interrupted holds release buttons.
+- Each capped button press is at least 10 ms after the previous one.
+- Run-time statistics now update when a run finishes, even mid-action.
+- Statistics and speed controls use actions/sec consistently.
+- Main options scroll; run buttons remain outside the scroll area.
+- Profiles stay visible; appearance preferences moved into Settings.
+- Additional timing, trigger and limit controls live under More options.
+- Irrelevant coordinate and base-interval controls are hidden by position mode.
+- Run settings lock until playback ends; repeated state updates preserve their
+  original enabled/disabled states.
+- Release ZIP includes the EXE, quick start, changelog, project license,
+  third-party notices/license texts and an executable checksum.
+- Workflow validates metadata, exercises real Tk widgets, launches the EXE,
+  creates a ZIP and attests both downloadable binaries before publication.
+- README screenshots are generated from the real Windows interface during
+  release validation and published as release assets.
+
+## Checks
+
+The source suite has 97 tests, including new target confinement, burst spacing,
+long-hold/time-limit, long-burst/time-limit and mid-hold interruption coverage.
+Metadata checking and Python compilation are required before publication.
+Windows CI also checks interface state changes and clean EXE launch/close.
+
+These automated checks do not replace a physical Windows mouse/keyboard test.
+Before a later release, manually check hold activation with the same/opposite
+click button, multiple monitors, scaled displays, tray restoration, overlays
+and administrator-level target programs.
+
+## Release procedure
+
+1. Update package version, Windows metadata, quick start, changelog and README links.
+2. Validate on a release/* branch with the Tests workflow.
+3. Push the validated commit to main. Changing version_info.txt triggers Release.
+4. Release creates the matching tag only after all checks and packaging pass.
+5. Confirm hashes, assets and provenance on the published release page.
+
+A tag push still works when the tag already matches the checked-out metadata.
+Do not replace a published tag or release binary silently; use a new version.

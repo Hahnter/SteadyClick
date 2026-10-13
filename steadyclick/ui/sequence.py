@@ -71,7 +71,7 @@ class SequenceEditor:
         kit.entry(r, self.vars["x"], 7).pack(side="left")
         kit.muted(r, "Y").pack(side="left", padx=kit.px((10, 4)))
         kit.entry(r, self.vars["y"], 7).pack(side="left")
-        self.pick_btn = kit.small_button(r, "Pick on screen", self.pick_for_selected)
+        self.pick_btn = kit.small_button(r, "Pick spot", self.pick_for_selected)
         self.pick_btn.pack(side="left", padx=kit.px((12, 0)))
         kit.muted(r, "Wait after").pack(side="left", padx=kit.px((18, 4)))
         kit.entry(r, self.vars["wait"], 8).pack(side="left")
@@ -87,7 +87,7 @@ class SequenceEditor:
         self.hold_entry = kit.entry(r, self.vars["hold"], 7)
         self.hold_entry.pack(side="left")
         kit.muted(r, "ms").pack(side="left", padx=kit.px((4, 0)))
-        self.apply_btn = kit.small_button(r, "Apply", self.apply, bold=True)
+        self.apply_btn = kit.small_button(r, "Save step", self.apply, bold=True)
         self.apply_btn.pack(side="right")
 
         bottom = kit.frame(body)

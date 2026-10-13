@@ -1,4 +1,4 @@
-# Exact versions for release builds, so CI produces the same binary as a local build.
+# Pinned dependencies used for release builds.
 pynput==1.8.1
 six==1.17.0
 pyinstaller==6.19.0
@@ -8,3 +8,6 @@ packaging==26.0
 pefile==2024.8.26
 pywin32-ctypes==0.2.3
 setuptools==83.0.0
+
+# Release-only GUI screenshots; not imported by the app.
+pillow==12.3.0

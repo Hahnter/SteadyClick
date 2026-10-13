@@ -60,6 +60,9 @@ class FakeWindows:
     def in_front(self, hwnd):
         return self.front
 
+    def contains(self, hwnd, x, y):
+        return 1000 <= x < 1800 and 500 <= y < 1000
+
     def to_screen(self, hwnd, x, y):
         return x + 1000, y + 500
 
@@ -242,6 +245,7 @@ class WindowTests(EngineHarness):
     def test_waits_while_window_is_behind_then_continues(self):
         engine = self.make()
         self.windows.front = False
+        self.mouse.pos = (1100, 600)
         engine.start(self.window(repeat_count=3))
         self.assertEqual(self.wait_for("state", state=State.BLOCKED)["window"], "App")
         time.sleep(0.15)
@@ -252,6 +256,7 @@ class WindowTests(EngineHarness):
     def test_focus_guard_off_clicks_anyway(self):
         engine = self.make()
         self.windows.front = False
+        self.mouse.pos = (1100, 600)
         engine.start(self.window(focus_guard=False, repeat_count=2))
         self.assertEqual(self.wait_for("finished")["clicks"], 2)
 

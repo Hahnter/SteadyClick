@@ -13,7 +13,7 @@ write_ico(ICON)
 
 # Python 3.14's Tcl/Tk 9 libraries are stored in zip archives. Current
 # PyInstaller detection can miss them, so include their extracted contents.
-data_files = []
+data_files = [("LICENSE", "."), ("THIRD_PARTY_NOTICES.md", ".")]
 tcl_root = Path(sys.base_prefix) / "tcl"
 runtime_data = Path("build") / "tcl_runtime"
 for pattern, member, destination in (

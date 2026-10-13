@@ -1,0 +1,28 @@
+SteadyClick 2.1.1 — Windows x64
+
+1. Extract the ZIP into a folder you can write to.
+2. Open SteadyClick.exe. No Python installation is needed.
+3. Set Speed and Click. Choose Follow mouse or pick a Fixed spot.
+4. Press F6 to start or stop. F7 pauses or resumes. Esc always stops.
+
+Speed sets actions per second. A double click produces two clicks per action.
+Stop after counts actions, or full loops when using a sequence.
+
+More options opens run limits, random timing, bursts, mouse-hold activation
+and safety controls. Settings contains appearance and tray preferences.
+To start by holding a mouse button, choose Left or Right under Start on hold.
+Hold it outside SteadyClick for the chosen delay. Release it to stop.
+
+Target window confines clicks to that window's visible client area. Moving
+outside it stops the run. If it loses focus between actions, clicking waits;
+if it loses focus during a hold or burst, the run stops and releases the button.
+
+Settings are saved in %APPDATA%\SteadyClick\settings.json.
+For portable settings, create an empty SteadyClick.portable file next to the EXE.
+
+Windows may warn because the EXE is not Authenticode-signed. Build provenance
+is separate from Windows code signing. Check the SHA256SUMS.txt file with
+PowerShell: Get-FileHash .\SteadyClick.exe -Algorithm SHA256
+With GitHub CLI: gh attestation verify SteadyClick.exe --repo Hahnter/SteadyClick
+
+Source, changelog and help: https://github.com/Hahnter/SteadyClick
