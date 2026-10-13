@@ -22,7 +22,9 @@ def main():
         assert not app.xy_row.winfo_ismapped()
         assert not app.trigger_row.winfo_ismapped()
         assert not app.vars["show_advanced"].get()
-        assert app.repeat_row.winfo_ismapped()
+        assert app.basic_repeat_row.winfo_ismapped()
+        assert not app.repeat_row.winfo_ismapped()
+        assert app.body_canvas.bbox("all")[3] <= app.body_canvas.winfo_height(), "Basic needs scrolling"
         assert not app.position_radios[2].winfo_ismapped()
         assert not app.type_radios[2].winfo_ismapped()
         assert not app.advanced_notice.winfo_ismapped()

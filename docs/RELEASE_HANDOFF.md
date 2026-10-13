@@ -9,6 +9,8 @@ Advanced options that affect playback appear in a Basic notice. Reset advanced
 keeps saved sequence steps and basic choices, and restores safety defaults.
 Hotkeys moved into Settings. Tabs and reset lock during playback.
 The Windows GUI smoke check covers both tabs, notices, reset and run locking.
+Basic includes its repeat count in Click, and the check verifies it fits without scrolling.
+The current source suite has 102 tests.
 Config regression tests cover active-option detection and preservation during reset.
 
 ## Previous 2.1.1 safety update

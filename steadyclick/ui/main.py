@@ -248,6 +248,10 @@ class MainWindow:
         self.hold_entry.pack(side="left", padx=px((8, 4)))
         self.hold_unit = kit.muted(r, "ms")
         self.hold_unit.pack(side="left")
+        self.basic_repeat_row = kit.frame(click)
+        kit.muted(self.basic_repeat_row, "Stop after").pack(side="left", padx=px((0, 7)))
+        kit.entry(self.basic_repeat_row, v["repeat_count"], 8, save).pack(side="left")
+        kit.muted(self.basic_repeat_row, "actions (0 = unlimited)").pack(side="left", padx=px((7, 0)))
         self.burst_row = kit.frame(click)
         kit.muted(self.burst_row, "Burst").pack(side="left", padx=px((0, 7)))
         self.burst_entry = kit.entry(self.burst_row, v["burst_count"], 4, save)
@@ -355,7 +359,7 @@ class MainWindow:
         if not self._tray_supported():
             tray.config(state="disabled", text="Minimize to tray (unavailable in this Python build)")
 
-        self.basic_cards = (speed_card, click_card, position_card, limits_card)
+        self.basic_cards = (speed_card, click_card, position_card)
         self.layout_left = (speed_card, click_card, limits_card, safety_card)
         self.layout_right = (position_card,)
 
@@ -384,7 +388,7 @@ class MainWindow:
         self.root.update_idletasks()
         width = self.kit.px(ADVANCED_WIDTH if self.vars["show_advanced"].get() else BASIC_WIDTH)
         left, top, right, bottom = winapi.work_area(self.root.winfo_rootx(), self.root.winfo_rooty())
-        height = min(self.run_controls.winfo_reqheight() + self.kit.px(260) + (self.advanced_notice.winfo_reqheight() if self.advanced_notice.winfo_manager() else 0),
+        height = min(self.run_controls.winfo_reqheight() + self.kit.px(300) + (self.advanced_notice.winfo_reqheight() if self.advanced_notice.winfo_manager() else 0),
                      bottom - top - self.kit.px(100))
         self.root.minsize(width - self.kit.px(20), height)
         y = self.root.winfo_y()
@@ -768,6 +772,9 @@ class MainWindow:
             widget.pack_forget()
             if advanced:
                 widget.pack(side="left", padx=self.kit.px(4))
+        self.basic_repeat_row.pack_forget()
+        if not advanced:
+            self.basic_repeat_row.pack(fill="x", pady=self.kit.px((8, 0)))
         self.position_radios[2].pack_forget()
         if advanced:
             self.position_radios[2].pack(side="left", padx=self.kit.px((0, 10)))
