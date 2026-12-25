@@ -97,6 +97,132 @@ def check_start_button(app, root):
         mouse.move(*before)
 
 
+def pump(root, done, what, seconds=5):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, f"Timed out: {what}"
+        root.update()
+        time.sleep(0.01)
+
+
+def check_mini_view(app, root):
+    """The mini view swaps in without taking focus or exposing what's behind it."""
+    app.enter_mini()
+    root.update()
+    mini = app.mini
+    assert mini.win.winfo_ismapped() and not root.winfo_ismapped()
+    if winapi.IS_WINDOWS:
+        hwnd = winapi.user32.GetParent(mini.win.winfo_id())
+        assert winapi.user32.GetForegroundWindow() != hwnd, "Mini view took focus"
+        assert hwnd in app._own_hwnds()
+        rect = winapi.window_rect(hwnd)
+        assert winapi.over_app(rect[0] + 5, rect[1] + 5)
+    app.leave_mini()
+    root.update()
+    assert app.mini is None and root.winfo_ismapped()
+
+    real, mouse = app.engine._mouse, RecordingMouse()
+    before = mouse.position()
+    app.engine._mouse = mouse
+    root.attributes("-topmost", True)
+    app.vars["mini_view"].set(True)
+    root.update()
+    try:
+        # Follow mouse: the main window stays until the cursor has left it.
+        mouse.move(app.start_btn.winfo_rootx() + 20, app.start_btn.winfo_rooty() + 10)
+        app.start_btn.invoke()
+        pump(root, lambda: "Move the mouse" in app.status[0], "waiting over the app")
+        assert app.mini is None and app.mini_pending and not mouse.presses
+        outside = root.winfo_rootx() + root.winfo_width() + 60, root.winfo_rooty() + 60
+        mouse.move(*outside)
+        pump(root, lambda: app.mini is not None, "switching to the mini view")
+        root.update()
+        assert not app.mini.contains(*outside), "Mini view opened under the cursor"
+        assert set(mouse.presses) == {outside}
+        # Open must not uncover what's behind the bar while the cursor is on it.
+        button = app.mini.open_btn
+        spot = button.winfo_rootx() + 5, button.winfo_rooty() + 5
+        mouse.move(*spot)
+        pump(root, lambda: "Move the mouse" in app.status[0], "waiting over the mini view")
+        button.invoke()
+        settled = time.monotonic() + 0.3
+        pump(root, lambda: time.monotonic() > settled, "settling")
+        assert app.mini is not None and spot not in mouse.presses
+        mouse.move(*outside)
+        pump(root, lambda: app.mini is None, "closing the mini view")
+        app.toggle()
+        pump(root, lambda: app.run_id is None, "stopping")
+        # Fixed spot: the bar avoids it, and the result stays in the bar.
+        work = winapi.work_area(root.winfo_rootx(), root.winfo_rooty())
+        app.mini_pos = None
+        corner = work[2] - 60, work[3] - 40
+        app.vars["position"].set("Fixed")
+        app.vars["x"].set(str(corner[0]))
+        app.vars["y"].set(str(corner[1]))
+        app.vars["repeat_count"].set("2")
+        app._position_changed()
+        mouse.presses.clear()
+        app.toggle()
+        assert app.mini is not None and not app.mini.contains(*corner)
+        pump(root, lambda: app.run_id is None, "finishing")
+        assert mouse.presses == [corner] * 2
+        assert "Done" in app.mini.status.cget("text")
+        assert app.mini.count.cget("text") == "2 clicks"
+        assert app.mini.start_btn.cget("text") == "Start"
+        app.leave_mini()
+    finally:
+        app.engine.stop()
+        assert app.engine.join(2)
+        app.engine._mouse = real
+        for name, value in (("position", "Cursor"), ("x", "0"), ("y", "0"),
+                            ("repeat_count", "0"), ("mini_view", False)):
+            app.vars[name].set(value)
+        app._position_changed()
+        root.attributes("-topmost", app.vars["always_on_top"].get())
+        mouse.move(*before)
+        root.update()
+
+
+def check_sequence_tools(app, root):
+    """Names, undo, dragging and the numbered markers."""
+    first, second, third = (Step(100 * i, 200, delay_ms=5) for i in (3, 4, 5))
+    app.set_sequence([first, second, third])
+    app.open_editor()
+    editor, tree = app.editor, app.editor.tree
+    root.update()
+    editor.vars["name"].set("  Log   in ")
+    assert editor.flush() and app.sequence[0].name == "Log in"
+    editor.undo()
+    assert app.sequence == [first, second, third]
+    editor.redo()
+    assert app.sequence[0].name == "Log in"
+    editor.undo()
+    x, y, _w, h = tree.bbox("0")
+    last = tree.bbox("2")[1]
+    tree.event_generate("<ButtonPress-1>", x=x + 5, y=y + h // 2)
+    root.update()
+    for at in (y + h, last + h - 3):
+        tree.event_generate("<B1-Motion>", x=x + 5, y=at)
+    assert editor.drop_line.winfo_manager()
+    tree.event_generate("<ButtonRelease-1>", x=x + 5, y=last + h - 3)
+    root.update()
+    assert app.sequence == [second, third, first] and editor.selected() == 2
+    editor.remove()
+    assert app.sequence == [second, third]
+    editor.undo()
+    editor.undo()
+    assert app.sequence == [first, second, third]
+    editor.show_all()
+    root.update()
+    assert app.marker.win.winfo_ismapped()
+    app._clear_marker()
+    app.set_sequence([])  # changed elsewhere, so there is nothing to undo
+    editor.refresh()
+    assert not editor.history and str(editor.buttons["undo"].cget("state")) == "disabled"
+    editor.request_close()
+    root.update()
+
+
 def check_tooltip(app, root):
     tip = Tooltip(app.kit, app.start_btn, "Starts the run")
     tip.show()
@@ -193,6 +319,8 @@ def main():
         check_sections(app, root)
         check_tooltip(app, root)
         check_start_button(app, root)
+        check_mini_view(app, root)
+        check_sequence_tools(app, root)
         check_fields(app, root)
         check_sequence_edits(app, root)
         assert not app.position_radios[2].winfo_ismapped()
@@ -255,6 +383,8 @@ def main():
         if "--screenshots" in sys.argv:
             from PIL import ImageGrab
             app.open_cards = {"Speed", "Click"}
+            app._status("●  Ready", "accent")
+            app.count_label.config(text="0 clicks")
             destination = Path("dist")
             destination.mkdir(exist_ok=True)
             for advanced, name in ((False, "screenshot.png"), (True, "screenshot-advanced.png")):

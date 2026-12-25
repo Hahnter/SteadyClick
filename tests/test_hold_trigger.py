@@ -120,6 +120,7 @@ class HoldWindowTests(unittest.TestCase):
         self.window.run_id = None
         self.window.hold_run_id = None
         self.window.picker = self.window.editor = self.window.hotkey_window = None
+        self.window.marker = self.window.mini = None
         self.window.root = Mock()
         self.window.root.grab_current.return_value = None
         self.window.engine = Mock()

@@ -44,6 +44,7 @@ class Step:
     click_type: str = "single"
     hold_ms: int = 100
     delay_ms: int = 500
+    name: str = ""  # optional label, shown in the editor and while running
 
 
 @dataclass(frozen=True)
@@ -89,11 +90,12 @@ class Settings:
     show_advanced: bool = False
     theme: str = "system"
     tray: bool = False
+    mini_view: bool = False  # shrink to the mini view while running
 
 
 APP_FIELDS = ("toggle_hotkey", "pause_hotkey", "start_hotkey", "stop_hotkey", "corner_failsafe",
               "pause_on_move", "resume_after_s", "always_on_top",
-              "show_advanced", "theme", "tray")
+              "show_advanced", "theme", "tray", "mini_view")
 PROFILE_FIELDS = tuple(f.name for f in fields(Settings) if f.name not in APP_FIELDS)
 
 # Speed guard: unless the user turns it off, never click faster than this.
@@ -111,7 +113,7 @@ _INT_RANGES = {
 _CHOICES = {"speed_unit": SPEED_UNITS, "button": BUTTONS, "click_type": CLICK_TYPES,
             "position": POSITIONS, "theme": THEMES, "random_mode": RANDOM_MODES,
             "trigger_button": TRIGGER_BUTTONS}
-_TEXT_LIMITS = {"window_exe": 260, "window_cls": 256, "window_title": 512}
+_TEXT_LIMITS = {"name": 40, "window_exe": 260, "window_cls": 256, "window_title": 512}
 _LABELS = {
     "interval_ms": "Interval", "variance_ms": "Random variance", "hold_ms": "Hold time",
     "start_delay_s": "Start delay", "repeat_count": "Stop after (times)",
@@ -142,6 +144,11 @@ def check_field(name: str, value) -> None:
             raise ValueError(f"{label} is not a hotkey.")
         if value:
             parse_hotkey(value)
+    elif name == "name":
+        if not isinstance(value, str) or not value.isprintable():
+            raise ValueError("The step name has characters that can't be used.")
+        if len(value) > _TEXT_LIMITS[name]:
+            raise ValueError(f"A step name can have up to {_TEXT_LIMITS[name]} characters.")
     elif name in _TEXT_LIMITS:
         if not isinstance(value, str) or len(value) > _TEXT_LIMITS[name] or "\0" in value:
             raise ValueError(f"{label} is not valid.")
@@ -194,6 +201,10 @@ def step_from_dict(raw) -> Step | None:
         return None
     defaults = Step()
     values = {f.name: raw.get(f.name, getattr(defaults, f.name)) for f in fields(Step)}
+    try:
+        check_field("name", values["name"])
+    except ValueError:
+        values["name"] = ""  # a bad label is no reason to lose the step
     try:
         step = Step(**values)
         check_step(step)

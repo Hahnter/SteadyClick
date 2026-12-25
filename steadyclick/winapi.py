@@ -364,6 +364,19 @@ def set_dark_title_bar(hwnd, dark: bool) -> None:
         pass
 
 
+def never_activate(win) -> None:
+    """Let a Tk window be clicked without taking focus from the program in front."""
+    if not IS_WINDOWS:
+        return
+    gwl_exstyle, toolwindow, noactivate = -20, 0x00000080, 0x08000000
+    hwnd = wintypes.HWND(user32.GetParent(win.winfo_id()))
+    get, put = user32.GetWindowLongPtrW, user32.SetWindowLongPtrW
+    get.argtypes, get.restype = (wintypes.HWND, ctypes.c_int), ctypes.c_ssize_t
+    put.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+    put.restype = ctypes.c_ssize_t
+    put(hwnd, gwl_exstyle, get(hwnd, gwl_exstyle) | toolwindow | noactivate)
+
+
 def window_rect(hwnd) -> tuple[int, int, int, int]:
     """(left, top, right, bottom) of a whole window, title bar included."""
     rect = RECT()

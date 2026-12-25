@@ -26,7 +26,8 @@ from ..hold_trigger import HoldTrigger, MouseHoldListener
 from ..summary import duration, number as fmt_number, run_text, section_texts
 from ..timing import cps_to_ms, ms_to_cps
 from .dialogs import ask_text
-from .overlays import Marker, Picker
+from .mini import MiniView
+from .overlays import Marker, Picker, StepMarkers
 from .sequence import SequenceEditor
 from .theme import Kit, palette, style_ttk
 
@@ -50,7 +51,7 @@ INT_FIELDS = ("variance_ms", "range_min_ms", "range_max_ms", "resume_after_s", "
               "repeat_count", "time_limit_s", "x", "y", "spread_px", "trigger_delay_ms")
 BOOL_FIELDS = ("randomize", "pause_on_move", "return_cursor", "use_window", "focus_guard",
                "speed_guard",
-               "corner_failsafe", "always_on_top", "show_advanced", "tray")
+               "corner_failsafe", "always_on_top", "show_advanced", "tray", "mini_view")
 FIELD_NAMES = {"variance_ms": "random variance", "hold_ms": "hold time",
                "range_min_ms": "shortest wait", "range_max_ms": "longest wait",
                "resume_after_s": "resume delay",
@@ -94,7 +95,12 @@ class MainWindow:
         self.hotkey_window: tk.Toplevel | None = None
         self.editor: SequenceEditor | None = None
         self.picker: Picker | None = None
-        self.marker: Marker | None = None
+        self.marker: Marker | StepMarkers | None = None
+        self.mini: MiniView | None = None
+        self.mini_pos: tuple[int, int] | None = None  # where the user last left it
+        self.mini_pending = False  # switch once the cursor has left the main window
+        self.status = ("●  Ready", "accent")
+        self.paused = False
         self.tray_on = False
         self.details_visible = False
         self.locked_widgets = {}
@@ -145,6 +151,9 @@ class MainWindow:
         self._close_hotkeys()
         if self.editor:
             self.editor.close()
+        mini, self.mini = self.mini, None
+        if mini:
+            mini.close()
         self.preferences_window.destroy()
         self.shell.destroy()
         self._build()
@@ -152,6 +161,8 @@ class MainWindow:
         self._fit_window()
         if reopen_editor:
             self.open_editor()
+        if mini:
+            self.mini = MiniView(self)
 
     def _build_shell(self, kit: Kit):
         c, v, px = self.c, self.vars, kit.px
@@ -180,7 +191,7 @@ class MainWindow:
         inner.pack(fill="x", padx=px(16), pady=px(7))
         line = tk.Frame(inner, bg=c["strip"])
         line.pack(fill="x")
-        self.status_label = kit.label(line, "●  Ready", color=c["accent"], bold=True, bg=c["strip"])
+        self.status_label = kit.label(line, self.status[0], color=c[self.status[1]], bold=True, bg=c["strip"])
         self.status_label.pack(side="left")
         self.details_btn = kit.link(line, "Hide details" if self.details_visible else
                                     "Show details", self._toggle_details, bg=c["strip"])
@@ -204,6 +215,10 @@ class MainWindow:
         for page, name in zip(self.tab_pages, ("Basic", "Advanced")):
             self.tabs.add(page, text=name)
         self.tabs.pack(fill="both", expand=True)
+        self.mini_btn = kit.link(shell, "Mini view", self.enter_mini)
+        self.mini_btn.place(in_=self.tabs, relx=1.0, y=px(8), anchor="ne")
+        kit.tip(self.mini_btn, "Shrink to a small bar that stays on top. Settings can do this "
+                               "whenever a run starts.")
         self.tabs.bind("<<NotebookTabChanged>>", self._tab_changed)
         self.scroll_area = scroll_area = tk.Frame(self.tabs, bg=c["bg"])
         scroll_area.pack(in_=self.tab_pages[0], fill="both", expand=True)
@@ -387,6 +402,8 @@ class MainWindow:
         self.hotkey_btn = kit.small_button(app, "Hotkeys", self._open_hotkeys, bold=True)
         self.hotkey_btn.pack(anchor="w", pady=px((0, 8)))
         kit.check(app, "Always on top", v["always_on_top"], self._topmost_changed).pack(anchor="w")
+        kit.check(app, "Switch to the mini view while running", v["mini_view"], save).pack(
+            anchor="w", pady=px((0, 6)))
         r = kit.row(app)
         kit.muted(r, "Theme").pack(side="left", padx=px((0, 7)))
         self.theme_box = kit.combo(r, THEME_LABELS.values(), 15, self._theme_changed)
@@ -1267,7 +1284,7 @@ class MainWindow:
         return self.windows.find(self.target["exe"], self.target["cls"], self.target["title"])
 
     def _own_hwnds(self) -> list[int]:
-        windows = [self.root, self.preferences_window, self.hotkey_window, self.editor.win if self.editor else None]
+        windows = [self.root, self.mini.win if self.mini else None, self.preferences_window, self.hotkey_window, self.editor.win if self.editor else None]
         return [winapi.user32.GetParent(w.winfo_id()) for w in windows
                 if w is not None and w.winfo_exists() and w.winfo_ismapped()]
 
@@ -1402,14 +1419,111 @@ class MainWindow:
                 messagebox.showerror(APP, f"{self._target_name()} isn't open.", parent=self.root)
                 return
             x, y = winapi.WindowFinder.to_screen(hwnd, x, y)
-        left, top, width, height = winapi.virtual_screen()
-        if not (left <= x < left + width and top <= y < top + height):
+        if not self._on_screen(x, y):
             messagebox.showerror("Check the spot", "This spot is outside your screens.",
                                  parent=self.root)
             return
+        self._clear_marker()
+        self.marker = Marker(self.kit, x, y)
+
+    @staticmethod
+    def _on_screen(x, y) -> bool:
+        left, top, width, height = winapi.virtual_screen()
+        return left <= x < left + width and top <= y < top + height
+
+    def _clear_marker(self):
         if self.marker:
             self.marker.close()
-        self.marker = Marker(self.kit, x, y)
+            self.marker = None
+
+    def show_steps(self, steps) -> str:
+        """Mark every step on screen, or hide the marks again. Returns a message."""
+        if isinstance(self.marker, StepMarkers) and self.marker.win is not None:
+            self._clear_marker()
+            return ""
+        try:
+            points = self._screen_points([(step.x, step.y) for step in steps])
+        except ValueError as exc:
+            return str(exc)
+        shown = [(i, point) for i, point in enumerate(points, 1) if self._on_screen(*point)]
+        self._clear_marker()
+        if shown:
+            self.marker = StepMarkers(self.kit, shown)
+        hidden = len(points) - len(shown)
+        return f"{hidden} step{'s are' if hidden != 1 else ' is'} outside your screens." \
+            if hidden else ""
+
+    def _screen_points(self, points):
+        if not (self.vars["use_window"].get() and self.target):
+            return points
+        hwnd = self._find_target()
+        if not hwnd:
+            raise ValueError(f"{self._target_name()} isn't open.")
+        return [winapi.WindowFinder.to_screen(hwnd, x, y) for x, y in points]
+
+    # Mini view -----------------------------------------------------------
+
+    def _status(self, text, color):
+        self.status = (text, color)
+        self.status_label.config(text=text, fg=self.c[color])
+        if self.mini:
+            self.mini.refresh()
+
+    def _cursor_on_app(self) -> bool:
+        try:
+            return self.engine._mouse.over_app(*self.engine._mouse.position())
+        except OSError:
+            return False
+
+    def enter_mini(self, points=()):
+        """Swap the main window for the mini view.
+
+        Follow mouse clicks whatever is under the cursor, so during such a run the
+        main window can't vanish from beneath it: wait until the cursor leaves.
+        """
+        if self.mini:
+            return
+        if (self.running and self.run_settings.position == "Cursor" and self._cursor_on_app()):
+            self.mini_pending = True
+            return
+        self.mini_pending = False
+        self.mini = MiniView(self, points)
+        self.root.withdraw()
+
+    def leave_mini(self):
+        if not self.mini:
+            return
+        self.root.deiconify()
+        self.root.lift()
+        self.mini.leaving = True
+        self._finish_leaving()
+
+    def _finish_leaving(self):
+        """As in enter_mini: don't uncover what's behind the bar mid-run."""
+        if (self.running and self.run_settings.position == "Cursor"
+                and self.mini.contains(*self.root.winfo_pointerxy())):
+            return  # _drain tries again
+        self.mini.close()
+        self.mini = None
+
+    def _mini_for_run(self, s):
+        """Prepare the mini view for a run, keeping it off the spots being clicked."""
+        self.mini_pending = False
+        if s.position == "Cursor":
+            points = []
+        else:
+            spots = [(s.x, s.y)] if s.position == "Fixed" else [(p.x, p.y) for p in s.sequence]
+            try:
+                points = self._screen_points(spots)
+            except (ValueError, OSError):
+                points = []
+        if self.mini:
+            self.mini.avoid(points)
+        elif s.mini_view and self.picker is None and self.root.grab_current() is None:
+            if s.position == "Cursor":
+                self.mini_pending = True  # the first click proves the cursor has left
+            else:
+                self.enter_mini(points)
 
     # Sequence editor host --------------------------------------------------
 
@@ -1458,6 +1572,8 @@ class MainWindow:
             self.store.update(s)
             self._save(self.store)
         except ValueError as exc:
+            if self.mini:
+                self._show_window()
             messagebox.showerror("Check your settings", str(exc), parent=self.root)
             self._check_fields()
             self._focus_problem()
@@ -1465,12 +1581,16 @@ class MainWindow:
         except OSError as exc:
             messagebox.showerror("Could not save settings", str(exc), parent=self.root)
             return
+        self._clear_marker()  # or the run would click the marks
+        self._mini_for_run(s)
+        self.root.update_idletasks()
         run_id = self.engine.start(s)
         if run_id is None:
             return  # the previous run is still shutting down
         self.run_id = run_id
         self.hold_run_id = run_id if from_hold else None
         self.run_settings = s
+        self.paused = False
         self.count_label.config(text="0 clicks")
         self._set_stats("")
         self._set_running_labels()
@@ -1501,29 +1621,34 @@ class MainWindow:
     def _engine_event(self, kind, run_id, data):
         if run_id != self.run_id:
             return
-        c = self.c
         if kind == "state":
             state = data["state"]
             text, color, verb = {
-                State.RUNNING: ("Running", c["accent"], "Pause"),
-                State.WAITING: ("Waiting", c["accent"], "Pause"),
-                State.PAUSED: (self._paused_text(data), c["warn"], "Resume"),
+                State.RUNNING: ("Running", "accent", "Pause"),
+                State.WAITING: ("Waiting", "accent", "Pause"),
+                State.PAUSED: (self._paused_text(data), "warn", "Resume"),
                 State.BLOCKED: ("Move the mouse to your target" if data.get("over_app") else
-                                f"Waiting for {data.get('window', 'the window')}", c["warn"],
+                                f"Waiting for {data.get('window', 'the window')}", "warn",
                                 "Pause"),
             }.get(state, (None, None, None))
             if text:
-                self.status_label.config(text=f"●  {text}", fg=color)
+                self.paused = state is State.PAUSED
+                self._status(f"●  {text}", color)
                 self.pause_btn.config(text=self._pause_text(verb))
         elif kind == "countdown":
-            self.status_label.config(text=f"●  Starting in {data['seconds']}s", fg=c["accent"])
+            self._status(f"●  Starting in {data['seconds']}s", "accent")
         elif kind in ("progress", "finished"):
             self.count_label.config(text=f"{data['clicks']:,} click{'s' * (data['clicks'] != 1)}")
             self._set_stats(self._stats_text(data))
+            if self.mini:
+                self.mini.refresh()
+            elif kind == "progress" and self.mini_pending and data["clicks"]:
+                self.enter_mini([self.root.winfo_pointerxy()])
             if kind == "finished":
+                self.mini_pending = self.paused = False
                 self.hold_run_id = None
                 self.run_id = None
-                self.status_label.config(text=f"●  {data['reason']}", fg=c["muted"])
+                self._status(f"●  {data['reason']}", "muted")
                 self._set_idle_labels()
                 if self.editor:
                     self.editor.refresh(self.editor.selected())
@@ -1553,7 +1678,9 @@ class MainWindow:
     def _stats_text(self, d: dict) -> str:
         parts = []
         if self.run_settings and self.run_settings.position == "Sequence":
-            parts.append(f"Loop {d['loops'] + 1}, step {d['step']} of {d['steps']}")
+            name = self.run_settings.sequence[d["step"] - 1].name if d["step"] else ""
+            parts.append(f"Loop {d['loops'] + 1}, step {d['step']} of {d['steps']}"
+                         + (f" ({name})" if name else ""))
             if d["late_ms"] is not None:
                 parts.append(f"{fmt_number(d['late_ms'], 1)} ms late on average")
         else:
@@ -1713,6 +1840,7 @@ class MainWindow:
             self.root.after_idle(self.root.withdraw)
 
     def _show_window(self):
+        self.leave_mini()
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
@@ -1744,6 +1872,8 @@ class MainWindow:
         except queue.Empty:
             pass
         self._check_hold()
+        if self.mini and self.mini.leaving:
+            self._finish_leaving()
         self.root.after(50, self._drain)
 
     def close(self):

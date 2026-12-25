@@ -12,8 +12,16 @@ from ..recorder import Recorder
 BUTTON_NAMES = {"Left": "Left", "Right": "Right", "Middle": "Middle", "Back": "Back (X1)",
                 "Forward": "Forward (X2)"}
 TYPE_NAMES = {"single": "Single", "double": "Double", "triple": "Triple", "hold": "Hold"}
-COLUMNS = (("n", "Step", 44), ("x", "X", 64), ("y", "Y", 64), ("button", "Button", 96),
-           ("type", "Click", 110), ("wait", "Wait after", 96))
+COLUMNS = (("n", "Step", 44), ("name", "Name", 120), ("x", "X", 64), ("y", "Y", 64), ("button", "Button", 96),
+           ("type", "Click", 100), ("wait", "Wait after", 96))
+
+
+MAX_UNDO = 100
+
+
+def drop_index(start: int, gap: int) -> int:
+    """Where a step ends up when dropped in a gap (0 = above the first step)."""
+    return gap - 1 if gap > start else gap
 
 
 class SequenceEditor:
@@ -24,7 +32,7 @@ class SequenceEditor:
         self.recorder: Recorder | None = None
         win = self.win = kit.toplevel(host.root, "Sequence")
         win.protocol("WM_DELETE_WINDOW", self.request_close)
-        win.minsize(kit.px(640), kit.px(440))
+        win.minsize(kit.px(720), kit.px(500))
         body = kit.frame(win)
         body.pack(fill="both", expand=True, padx=kit.px(16), pady=kit.px(14))
 
@@ -39,36 +47,75 @@ class SequenceEditor:
                                  selectmode="browse", height=10)
         for key, title, width in COLUMNS:
             self.tree.heading(key, text=title)
-            self.tree.column(key, width=kit.px(width), anchor="center", stretch=key == "type")
+            self.tree.column(key, width=kit.px(width), anchor="w" if key == "name" else "center",
+                             stretch=key == "name")
         scroll = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="left", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._selection_changed())
+        self.tree.bind("<ButtonPress-1>", self._drag_start, add="+")
+        self.tree.bind("<B1-Motion>", self._drag_move, add="+")
+        self.tree.bind("<ButtonRelease-1>", self._drag_end, add="+")
+        self.drag: int | None = None  # the step being dragged
+        self.gap: int | None = None  # where it would land
+        self.drop_line = tk.Frame(self.tree, bg=c["accent"], height=kit.px(2))
+        self.undone: list[list[Step]] = []
+        self.history: list[list[Step]] = []
+        self.known = tuple(host.sequence)
+
+        def key(widget, names, action):
+            def run(_event):
+                if not self.locked:
+                    action()
+                return "break"
+            for name in names:
+                widget.bind(name, run)
+
+        key(self.tree, ("<Delete>",), self.remove)
+        key(self.tree, ("<Control-d>", "<Control-D>"), self.duplicate)
+        key(self.tree, ("<Alt-Up>",), lambda: self.move(-1))
+        key(self.tree, ("<Alt-Down>",), lambda: self.move(1))
+        key(win, ("<Control-z>", "<Control-Z>"), self.undo)
+        key(win, ("<Control-y>", "<Control-Y>"), self.redo)
 
         side = kit.frame(middle)
         side.pack(side="left", fill="y", padx=kit.px((12, 0)))
         self.buttons = {}
-        for key, text, command in (("add", "Add step", self.add_step),
-                                   ("record", "Record", self.toggle_record),
-                                   ("duplicate", "Duplicate", self.duplicate),
-                                   ("remove", "Remove", self.remove),
-                                   ("up", "Move up", lambda: self.move(-1)),
-                                   ("down", "Move down", lambda: self.move(1)),
-                                   ("show", "Show spot", self.show),
-                                   ("clear", "Clear all", self.clear)):
-            button = kit.small_button(side, text, command)
-            button.pack(fill="x", pady=kit.px((0, 6)))
-            self.buttons[key] = button
+        for row in ((("add", "Add step", self.add_step, ""),),
+                    (("record", "Record", self.toggle_record, ""),),
+                    (("duplicate", "Duplicate", self.duplicate, "Ctrl+D"),),
+                    (("remove", "Remove", self.remove, "Delete"),),
+                    (("up", "Up", lambda: self.move(-1), "Alt+Up, or drag the step"),
+                     ("down", "Down", lambda: self.move(1), "Alt+Down, or drag the step")),
+                    (("undo", "Undo", self.undo, "Ctrl+Z"), ("redo", "Redo", self.redo, "Ctrl+Y")),
+                    (("show", "Show spot", self.show, ""),),
+                    (("all", "Show all", self.show_all,
+                      "Number every step on the screen for a few seconds"),),
+                    (("clear", "Clear all", self.clear, ""),)):
+            line = kit.frame(side)
+            line.pack(fill="x", pady=kit.px((0, 6)))
+            for column, (name, text, command, tip) in enumerate(row):
+                button = kit.small_button(line, text, command)
+                button.grid(row=0, column=column, sticky="ew",
+                            padx=kit.px((4, 0)) if column else 0)
+                line.columnconfigure(column, weight=1, uniform="half")
+                if tip:
+                    kit.tip(button, tip)
+                self.buttons[name] = button
 
         form = kit.frame(body, highlightbackground=c["border"], highlightthickness=1)
         form.pack(fill="x", pady=kit.px((12, 0)))
         inner = kit.frame(form)
         inner.pack(fill="x", padx=kit.px(12), pady=kit.px(10))
-        self.vars = {name: tk.StringVar() for name in ("x", "y", "hold", "wait")}
+        self.vars = {name: tk.StringVar() for name in ("name", "x", "y", "hold", "wait")}
         self.loaded: int | None = None  # the step the form is showing
         r = kit.row(inner)
-        kit.muted(r, "X").pack(side="left", padx=kit.px((0, 4)))
+        kit.muted(r, "Name").pack(side="left", padx=kit.px((0, 4)))
+        self.name_entry = kit.entry(r, self.vars["name"], 16, self.flush)
+        self.name_entry.config(justify="left")
+        self.name_entry.pack(side="left")
+        kit.muted(r, "X").pack(side="left", padx=kit.px((12, 4)))
         self.x_entry = kit.entry(r, self.vars["x"], 7, self.flush)
         self.x_entry.pack(side="left")
         kit.muted(r, "Y").pack(side="left", padx=kit.px((10, 4)))
@@ -92,7 +139,7 @@ class SequenceEditor:
         self.hold_entry.pack(side="left")
         kit.muted(r, "ms").pack(side="left", padx=kit.px((4, 0)))
         kit.muted(r, "Saved automatically").pack(side="right")
-        for entry in (self.x_entry, self.y_entry, self.wait_entry, self.hold_entry):
+        for entry in (self.name_entry, self.x_entry, self.y_entry, self.wait_entry, self.hold_entry):
             entry.bind("<Return>", lambda _e: self.flush())
 
         bottom = kit.frame(body)
@@ -102,7 +149,7 @@ class SequenceEditor:
         kit.small_button(bottom, "Close", self.request_close).pack(side="right")
 
         self.refresh(select=0)
-        win.geometry(f"{kit.px(700)}x{kit.px(480)}")
+        win.geometry(f"{kit.px(780)}x{kit.px(530)}")
 
     # Data ---------------------------------------------------------------
 
@@ -110,21 +157,64 @@ class SequenceEditor:
     def steps(self) -> list[Step]:
         return self.host.sequence
 
+    @property
+    def locked(self) -> bool:
+        return self.recorder is not None or self.host.running
+
     def commit(self, steps: list[Step], select: int | None = None) -> None:
-        self.host.set_sequence(steps)
+        self._store(steps)
         self.refresh(select)
+
+    def _store(self, steps: list[Step]) -> None:
+        """Change the sequence, remembering the old one for Undo."""
+        if list(steps) != self.steps:
+            self.history = [*self.history[1 - MAX_UNDO:], list(self.steps)]
+            self.undone.clear()
+        self._replace(steps)
+
+    def _replace(self, steps: list[Step]) -> None:
+        self.known = tuple(steps)
+        self.host.set_sequence(steps)
+
+    def undo(self) -> None:
+        if not self.flush():
+            self._load_form()  # drop the invalid edit, which was never saved
+            self.say("Edit undone.")
+            return
+        self._time_travel(self.history, self.undone, "Undone.")
+
+    def redo(self) -> None:
+        if self.flush():
+            self._time_travel(self.undone, self.history, "Redone.")
+
+    def _time_travel(self, source, target, message) -> None:
+        if not source:
+            return
+        before, after = list(self.steps), source.pop()
+        target.append(before)
+        self._replace(after)
+        changed = next((i for i, pair in enumerate(zip(before, after)) if pair[0] != pair[1]),
+                       min(len(before), len(after)))
+        self.refresh(changed)
+        self.say(message)
 
     def selected(self) -> int | None:
         chosen = self.tree.selection()
         return int(chosen[0]) if chosen else None
 
     def refresh(self, select: int | None = None) -> None:
+        if tuple(self.steps) != self.known:  # changed elsewhere, e.g. another profile
+            self.known = tuple(self.steps)
+            self.history.clear()
+            self.undone.clear()
+        self._drag_cancel()
         self.tree.delete(*self.tree.get_children())
         for i, step in enumerate(self.steps):
             self.tree.insert("", "end", iid=str(i), values=self._row(i, step))
         if select is not None and self.steps:
             select = max(0, min(select, len(self.steps) - 1))
             self.tree.selection_set(str(select))
+            self.tree.focus(str(select))
             self.tree.see(str(select))
         self.note.config(text=self.host.coordinate_note())
         self._update_buttons()
@@ -135,21 +225,24 @@ class SequenceEditor:
         kind = TYPE_NAMES[step.click_type]
         if step.click_type == "hold":
             kind = f"Hold {step.hold_ms:,} ms"
-        return (index + 1, step.x, step.y, BUTTON_NAMES[step.button], kind,
+        return (index + 1, step.name, step.x, step.y, BUTTON_NAMES[step.button], kind,
                 f"{step.delay_ms:,} ms")
 
     def _update_buttons(self) -> None:
         has, sel = bool(self.steps), self.selected() is not None
         recording = self.recorder is not None
-        locked = recording or self.host.running
+        locked = self.locked
         for key, enabled in (("add", not locked), ("record", not self.host.running),
                              ("duplicate", sel and not locked), ("remove", sel and not locked),
                              ("up", sel and not locked), ("down", sel and not locked),
-                             ("show", sel and not recording), ("clear", has and not locked)):
+                             ("show", sel and not recording), ("clear", has and not locked),
+                             ("all", has and not locked),
+                             ("undo", bool(self.history) and not locked),
+                             ("redo", bool(self.undone) and not locked)):
             self.buttons[key].config(state="normal" if enabled else "disabled")
         self.buttons["record"].config(text="Stop recording" if recording else "Record")
         editable = sel and not locked
-        for widget in (self.pick_btn, self.x_entry, self.y_entry, self.wait_entry):
+        for widget in (self.pick_btn, self.name_entry, self.x_entry, self.y_entry, self.wait_entry):
             widget.config(state="normal" if editable else "disabled")
         for box in (self.button_box, self.type_box):
             box.config(state="readonly" if editable else "disabled")
@@ -165,6 +258,7 @@ class SequenceEditor:
             self.type_box.set("")
             return
         step = self.steps[index]
+        self.vars["name"].set(step.name)
         self.vars["x"].set(str(step.x))
         self.vars["y"].set(str(step.y))
         self.vars["hold"].set(str(step.hold_ms))
@@ -200,14 +294,16 @@ class SequenceEditor:
         if self.type_box.get() != TYPE_NAMES["hold"] and not self._valid_hold():
             self.vars["hold"].set(str(self.steps[index].hold_ms))  # unused, so don't complain
         try:
-            values = {k: int(v.get().strip().replace(",", "")) for k, v in self.vars.items()}
+            values = {k: int(v.get().strip().replace(",", "")) for k, v in self.vars.items()
+                      if k != "name"}
         except ValueError:
             self.say("Enter whole numbers for X, Y, hold and wait.", error=True)
             return False
         names = {v: k for k, v in BUTTON_NAMES.items()}
         types = {v: k for k, v in TYPE_NAMES.items()}
         step = Step(values["x"], values["y"], names.get(self.button_box.get(), "Left"),
-                    types.get(self.type_box.get(), "single"), values["hold"], values["wait"])
+                    types.get(self.type_box.get(), "single"), values["hold"], values["wait"],
+                    " ".join(self.vars["name"].get().split()))
         try:
             check_step(step)
         except ValueError as exc:
@@ -218,7 +314,8 @@ class SequenceEditor:
             return True
         steps = list(self.steps)
         steps[index] = step
-        self.host.set_sequence(steps)
+        self._store(steps)
+        self._update_buttons()
         self.tree.item(str(index), values=self._row(index, step))
         self.say(f"Step {index + 1} saved.")
         return True
@@ -286,6 +383,53 @@ class SequenceEditor:
         steps = list(self.steps)
         steps[index], steps[index + offset] = steps[index + offset], steps[index]
         self.commit(steps, index + offset)
+
+    # Dragging -----------------------------------------------------------
+
+    def _drag_start(self, event) -> None:
+        self._drag_cancel()
+        row = self.tree.identify_row(event.y)
+        if row and not self.locked and self.tree.identify_region(event.x, event.y) == "cell":
+            self.drag, self.drag_y = int(row), event.y
+
+    def _drag_move(self, event) -> None:
+        if self.drag is None or (self.gap is None
+                                 and abs(event.y - self.drag_y) < self.kit.px(6)):
+            return
+        rows = [(i, box) for i in range(len(self.steps)) if (box := self.tree.bbox(str(i)))]
+        if not rows:
+            return
+        if event.y < rows[0][1][1]:
+            self.tree.yview_scroll(-1, "units")
+        elif event.y > self.tree.winfo_height() - self.kit.px(8):
+            self.tree.yview_scroll(1, "units")
+        index, (_x, y, _w, h) = min(rows, key=lambda r: abs(event.y - r[1][1] - r[1][3] / 2))
+        below = event.y > y + h / 2
+        self.gap = index + below
+        self.drop_line.place(x=0, y=y + h * below - 1, relwidth=1)
+        self.tree.config(cursor="fleur")
+
+    def _drag_end(self, _event) -> None:
+        start, gap = self.drag, self.gap
+        self._drag_cancel()
+        if start is None or gap is None or self.locked or drop_index(start, gap) == start:
+            return
+        if self.selected() != start or not self.flush():
+            return
+        steps = list(self.steps)
+        target = drop_index(start, gap)
+        steps.insert(target, steps.pop(start))
+        self.commit(steps, target)
+        self.say(f"Moved to step {target + 1}.")
+
+    def _drag_cancel(self) -> None:
+        self.drag = self.gap = None
+        self.drop_line.place_forget()
+        self.tree.config(cursor="")
+
+    def show_all(self) -> None:
+        if self.flush():
+            self.say(self.host.show_steps(self.steps))
 
     def clear(self) -> None:
         if self.steps and self.host.confirm("Remove every step from this sequence?",

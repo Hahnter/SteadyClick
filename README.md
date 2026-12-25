@@ -39,6 +39,16 @@ protections return to their defaults. Existing profiles are preserved.
 
 ![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.3.0/screenshot.png)
 
+## Mini view
+
+**Mini view** swaps the window for a small bar with the status, **Pause** and
+**Stop**. It stays on top, doesn't take focus from other programs, and can be
+dragged anywhere. **Open** returns to the full window. To use it automatically,
+turn on **Switch to the mini view while running** in Settings.
+
+It moves away from fixed spots and sequence steps that are about to be clicked. In
+Follow mouse, it replaces the window once the first click lands elsewhere.
+
 ## Click options
 
 - Left, right, middle, Back (X1) or Forward (X2).
@@ -86,9 +96,13 @@ Open **Advanced**, choose **Sequence**, then **Edit sequence**. Add spots manual
 finishes. Clicks on SteadyClick windows are ignored; keyboard input is not recorded.
 
 Select a step to change its spot, button, click type or **Wait after** value.
-Edits save automatically. Each step supplies its own timing; the base
+Edits save automatically. A **Name** is optional. Each step supplies its own timing; the base
 Speed interval does not apply. Quick repeats become double/triple clicks, and
 long presses become holds.
+
+Drag steps to reorder them. **Show all** numbers every step on the screen for a few
+seconds. Shortcuts: Ctrl+Z undo, Ctrl+Y redo, Delete remove, Ctrl+D duplicate and
+Alt+Up/Down move. Undo lasts until the editor closes.
 
 ## Safety
 
