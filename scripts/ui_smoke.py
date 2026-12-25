@@ -1,6 +1,7 @@
 """Exercise the real Tk interface on Windows without generating mouse input."""
 from pathlib import Path
 import sys
+import time
 import tkinter as tk
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -44,6 +45,56 @@ def check_speed(app, root):
     assert app.store.current().interval_ms == 50
     app.preset_buttons[1][0].invoke()
     assert app.vars["interval"].get() == "100"
+
+
+class RecordingMouse(winapi.WindowsMouse):
+    """The real cursor and windows, but presses are recorded instead of sent."""
+
+    def __init__(self):
+        self.presses = []
+
+    def press(self, button):
+        self.presses.append(self.position())
+
+    def release(self, button):
+        pass
+
+
+def check_start_button(app, root):
+    """Clicking Start in Follow mouse mode must not click SteadyClick itself."""
+    def pump(done, what):
+        end = time.monotonic() + 5
+        while not done():
+            assert time.monotonic() < end, f"Timed out: {what} ({app.status_label.cget('text')})"
+            root.update()
+            time.sleep(0.01)
+
+    real, mouse = app.engine._mouse, RecordingMouse()
+    before = mouse.position()
+    app.engine._mouse = mouse
+    root.attributes("-topmost", True)
+    root.update()
+    button = app.start_btn
+    try:
+        mouse.move(button.winfo_rootx() + button.winfo_width() // 2,
+                   button.winfo_rooty() + button.winfo_height() // 2)
+        assert mouse.over_app(*mouse.position()), "Own window not recognised under the cursor"
+        button.invoke()
+        pump(lambda: "Move the mouse" in app.status_label.cget("text"), "waiting over the app")
+        settled = time.monotonic() + 0.5
+        pump(lambda: time.monotonic() > settled, "settling")
+        assert app.run_id is not None and not mouse.presses, "Clicked its own window"
+        outside = root.winfo_rootx() + root.winfo_width() + 100, root.winfo_rooty() + 200
+        mouse.move(*outside)
+        pump(lambda: len(mouse.presses) >= 3, "clicking after leaving the app")
+        assert set(mouse.presses) == {outside}, mouse.presses
+    finally:
+        app.engine.stop()
+        pump(lambda: app.run_id is None, "stopping")
+        assert app.engine.join(2)
+        app.engine._mouse = real
+        root.attributes("-topmost", app.vars["always_on_top"].get())
+        mouse.move(*before)
 
 
 def check_tooltip(app, root):
@@ -141,6 +192,7 @@ def main():
         check_speed(app, root)
         check_sections(app, root)
         check_tooltip(app, root)
+        check_start_button(app, root)
         check_fields(app, root)
         check_sequence_edits(app, root)
         assert not app.position_radios[2].winfo_ismapped()

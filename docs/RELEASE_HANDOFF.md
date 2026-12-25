@@ -1,4 +1,14 @@
-# SteadyClick 2.2.0 handoff
+# SteadyClick 2.3.0 handoff
+
+## 2.3.0 redesign
+
+Advanced is split into collapsible sections with summaries (`steadyclick/summary.py`).
+Speed gains presets and the `s` and `min` units; 2.2.0 does not recognise those two.
+Invalid fields are marked in place, and fields the mode doesn't use can't block a run.
+Follow-mouse runs wait while the cursor is over SteadyClick's own windows. The GUI
+check covers this with the real cursor and window, recording presses instead of
+sending them. The source suite has 110 tests.
+No one has tested this version by hand with a physical mouse.
 
 ## 2.2.0 tab update
 

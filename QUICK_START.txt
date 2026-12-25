@@ -1,21 +1,25 @@
-SteadyClick 2.2.0 — Windows x64
+SteadyClick 2.3.0 — Windows x64
 
 1. Extract the ZIP into a folder you can write to.
 2. Open SteadyClick.exe. No Python installation is needed.
 3. Set Speed and Click. Choose Follow mouse or pick a Fixed spot.
 4. Press F6 to start or stop. F7 pauses or resumes. Esc always stops.
 
-Speed sets actions per second. A double click produces two clicks per action.
+A sentence above Start says what the current setup will do. With Follow mouse,
+clicking begins once the cursor leaves the SteadyClick window.
+
+Speed sets the wait between actions, or actions per second. A double click produces two clicks per action.
 Stop after counts actions, or full loops when using a sequence.
 
 The app opens on Basic: speed, button, single/double click, position and count.
 Advanced contains sequences, random timing, bursts, delays and safety controls.
 Settings contains appearance, tray preferences and hotkeys.
-If Basic says Advanced options active, those options still affect clicking.
-Open Advanced to review them, or Reset advanced to return to simple playback.
+Click a section heading in Advanced to open it.
+If a line above the tabs names other options, those still affect clicking.
+Choose Review to see them, or Reset to return to simple playback.
 Reset keeps your saved sequence steps.
-To start by holding a mouse button, open Advanced and choose Left or Right
-under Start on hold.
+To start by holding a mouse button, open Advanced > Click and choose
+Left or Right beside Start on hold.
 Hold it outside SteadyClick for the chosen delay. Release it to stop.
 
 Target window confines clicks to that window's visible client area. Moving
