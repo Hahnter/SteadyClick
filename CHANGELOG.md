@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
 - A sentence above Start describes what the current setup will do.
 - Advanced is split into sections that open and close. Closed ones show a summary.

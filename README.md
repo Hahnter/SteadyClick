@@ -37,7 +37,7 @@ names them above the tabs. **Review** opens Advanced;
 sequence steps or changing your speed, button, spot or repeat count. Safety
 protections return to their defaults. Existing profiles are preserved.
 
-![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.2.0/screenshot.png)
+![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.3.0/screenshot.png)
 
 ## Click options
 
@@ -61,7 +61,7 @@ achievable action rate.
 **Show details** displays measured actions/sec, average interval, timing variation
 and time remaining. Sequence mode shows its loop and step instead.
 
-![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.2.0/screenshot-advanced.png)
+![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.3.0/screenshot-advanced.png)
 
 ## Start on hold
 
@@ -138,14 +138,14 @@ Compare the hash with `SHA256SUMS.txt` from the same release:
 
 ```powershell
 Get-FileHash .\SteadyClick.exe -Algorithm SHA256
-Get-FileHash .\SteadyClick-2.2.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SteadyClick-2.3.0-windows-x64.zip -Algorithm SHA256
 ```
 
 With [GitHub CLI](https://cli.github.com/), verify build provenance:
 
 ```powershell
 gh attestation verify SteadyClick.exe --repo Hahnter/SteadyClick
-gh attestation verify SteadyClick-2.2.0-windows-x64.zip --repo Hahnter/SteadyClick
+gh attestation verify SteadyClick-2.3.0-windows-x64.zip --repo Hahnter/SteadyClick
 ```
 
 ## Run from source
@@ -166,7 +166,7 @@ For the release dependency set, use Python 3.14 on Windows x64:
 ```powershell
 .\.venv\Scripts\python -m pip install -r requirements-build.txt
 .\.venv\Scripts\python -m unittest discover -s tests -v
-.\.venv\Scripts\python scripts/check_version.py v2.2.0
+.\.venv\Scripts\python scripts/check_version.py v2.3.0
 .\.venv\Scripts\python scripts/ui_smoke.py
 .\.venv\Scripts\python -m PyInstaller --noconfirm SteadyClick.spec
 .\.venv\Scripts\python scripts/exe_smoke.py dist/SteadyClick.exe
