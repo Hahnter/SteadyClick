@@ -175,9 +175,9 @@ class MainWindow:
 
         strip = tk.Frame(shell, bg=c["strip"], highlightbackground=c["strip_border"],
                          highlightthickness=1)
-        strip.pack(fill="x", pady=px((10, 10)))
+        strip.pack(fill="x", pady=px((8, 8)))
         inner = tk.Frame(strip, bg=c["strip"])
-        inner.pack(fill="x", padx=px(16), pady=px(10))
+        inner.pack(fill="x", padx=px(16), pady=px(7))
         line = tk.Frame(inner, bg=c["strip"])
         line.pack(fill="x")
         self.status_label = kit.label(line, "●  Ready", color=c["accent"], bold=True, bg=c["strip"])
