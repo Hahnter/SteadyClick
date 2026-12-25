@@ -1,4 +1,13 @@
-# SteadyClick 2.3.0 handoff
+# SteadyClick 2.4.0 handoff
+
+## 2.4.0 mini view and sequence editing
+
+The mini view (`steadyclick/ui/mini.py`) replaces the main window with a small bar.
+It uses WS_EX_NOACTIVATE so clicking it doesn't take focus. During Follow mouse runs,
+neither window closes while the cursor is on it, since that would expose whatever is
+behind to the clicks. The Windows GUI check covers both swaps, focus and placement.
+Steps gain an optional `name`; older versions ignore it. Undo lives in the editor.
+The source suite has 118 tests. Not tested by hand with a physical mouse.
 
 ## 2.3.0 redesign
 

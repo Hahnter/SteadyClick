@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - Mini view: a small bar that stays on top with the status, Pause and Stop. Open it
   from the main window, or have Settings switch to it whenever a run starts. It
