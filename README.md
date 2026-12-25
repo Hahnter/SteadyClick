@@ -21,16 +21,19 @@ it came from; it does not remove those warnings.
 For a fixed spot, click **Pick spot**, then click the destination. Esc cancels.
 **Show spot** marks the saved position for three seconds.
 
+A sentence above **Start** says what the current setup will do.
+
 The app opens on **Basic**: speed, mouse button, single/double click, position
 and repeat count. **Advanced** adds sequences, triple clicks, timed holds,
 random timing, bursts, start delay, time limits, window targeting and safety.
 **Settings** contains hotkeys, theme, tray and always-on-top preferences.
-Both tabs use the same compact window; Advanced scrolls for extra controls.
+Advanced groups its controls into sections. Click a heading to open one; closed
+sections show a short summary. Rest the mouse on a label for an explanation.
 Profiles and run buttons stay visible across both tabs. Run settings lock while clicking.
 
 Changing tabs keeps your setup. When hidden options affect playback, Basic
-shows **Advanced options active** and names them. **Open Advanced** reviews
-them; **Reset advanced** returns to simple playback without deleting saved
+names them above the tabs. **Review** opens Advanced;
+**Reset** returns to simple playback without deleting saved
 sequence steps or changing your speed, button, spot or repeat count. Safety
 protections return to their defaults. Existing profiles are preserved.
 
@@ -40,10 +43,10 @@ protections return to their defaults. Existing profiles are preserved.
 
 - Left, right, middle, Back (X1) or Forward (X2).
 - Single, double or triple clicks, or a timed button hold.
-- Speed in milliseconds or actions per second.
+- Speed in milliseconds, seconds, minutes or actions per second, with presets.
 - Random timing: vary the interval or choose a wait between two values.
 - Fixed spots, cursor following or a sequence of steps.
-- Profiles with import, export, duplicate and reset.
+- Profiles (**+ New** and the **•••** menu) with import, export, duplicate and reset.
 - Burst actions, position variation and cursor return.
 - Start delay, action/loop limit and active-time limit. Zero means no delay or no limit.
 - Configurable hotkeys, including combinations such as Ctrl+F6.
@@ -83,7 +86,7 @@ Open **Advanced**, choose **Sequence**, then **Edit sequence**. Add spots manual
 finishes. Clicks on SteadyClick windows are ignored; keyboard input is not recorded.
 
 Select a step to change its spot, button, click type or **Wait after** value.
-Click **Save step** to apply edits. Each step supplies its own timing; the base
+Edits save automatically. Each step supplies its own timing; the base
 Speed interval does not apply. Quick repeats become double/triple clicks, and
 long presses become holds.
 
@@ -99,6 +102,9 @@ move with that window. Cursor-following runs stop if the cursor leaves it, and
 covered or out-of-bounds spots stop the run instead of clicking another window.
 With **Wait until this window is active** enabled, loss of focus between actions
 waits for focus to return; loss of focus during a hold or burst stops the run.
+
+**Follow mouse** never clicks SteadyClick itself. If the cursor is on its window,
+the run waits until it leaves. Target-window runs use the rules above instead.
 
 **Pause when I move the mouse** applies to fixed spots and sequences. Set a
 resume delay, or leave it at zero to resume manually.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import replace
+import math
 from pathlib import Path
 import queue
 import time
@@ -22,6 +23,7 @@ from ..config import (APP, GUARD_MIN_INTERVAL_MS, Settings, Step, Store, check_f
 from ..engine import Engine, State
 from ..hotkeys import HotkeyListener, format_hotkey
 from ..hold_trigger import HoldTrigger, MouseHoldListener
+from ..summary import duration, number as fmt_number, run_text, section_texts
 from ..timing import cps_to_ms, ms_to_cps
 from .dialogs import ask_text
 from .overlays import Marker, Picker
@@ -31,6 +33,12 @@ from .theme import Kit, palette, style_ttk
 BUTTON_LABELS = {"Left": "Left", "Right": "Right", "Middle": "Middle",
                  "Back": "Back (X1)", "Forward": "Forward (X2)"}
 LABEL_BUTTONS = {v: k for k, v in BUTTON_LABELS.items()}
+UNIT_LABELS = {"ms": "ms", "s": "seconds", "min": "minutes", "cps": "actions/sec"}
+LABEL_UNITS = {v: k for k, v in UNIT_LABELS.items()}
+UNIT_MS = {"ms": 1.0, "s": 1000.0, "min": 60_000.0}
+PRESETS = (("Slow", 1000.0, "1 action a second"), ("Normal", 100.0, "10 actions a second"),
+           ("Fast", 50.0, "20 actions a second"),
+           ("Max", GUARD_MIN_INTERVAL_MS, "100 actions a second, the safety cap"))
 THEME_LABELS = {"system": "Match Windows", "light": "Light", "dark": "Dark"}
 LABEL_THEMES = {v: k for k, v in THEME_LABELS.items()}
 RANDOM_LABELS = {"plus_minus": "by up to ±", "range": "between"}
@@ -51,11 +59,6 @@ FIELD_NAMES = {"variance_ms": "random variance", "hold_ms": "hold time",
                "time_limit_s": "time limit", "spread_px": "spread", "x": "X", "y": "Y",
                "trigger_delay_ms": "mouse trigger delay"}
 BASIC_WIDTH, ADVANCED_WIDTH = 540, 540
-
-
-def fmt_number(value: float, places: int = 2) -> str:
-    text = f"{value:.{places}f}"
-    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def fmt_duration(seconds: float) -> str:
@@ -95,6 +98,8 @@ class MainWindow:
         self.tray_on = False
         self.details_visible = False
         self.locked_widgets = {}
+        self.open_cards = {"Speed"}  # Advanced sections currently expanded
+        self.shown_interval: tuple[str, str, float] | None = None
         self.windows = winapi.WindowFinder()
         self.engine = Engine(lambda kind, run, data: self.events.put(("engine", kind, run, data)))
 
@@ -104,6 +109,9 @@ class MainWindow:
         for name in BOOL_FIELDS:
             self.vars[name] = tk.BooleanVar()
         self.vars["interval"].trace_add("write", lambda *_: self._update_speed_hint())
+        self.field_check = None
+        for name in ("interval", *INT_FIELDS):
+            self.vars[name].trace_add("write", lambda *_: self._check_fields_soon())
 
         self.icons = [photo(size) for size in (16, 32, 48)]
         root.iconphoto(True, *self.icons)
@@ -153,37 +161,42 @@ class MainWindow:
         top = tk.Frame(shell, bg=c["bg"])
         top.pack(fill="x")
         kit.label(top, APP, 19, bold=True, bg=c["bg"]).pack(side="left")
-        kit.small_button(top, "Settings", self._open_settings).pack(side="right", padx=px(6))
-        self.profile_bar = tk.Frame(shell, bg=c["bg"])
-        self.profile_bar.pack(fill="x", pady=px((6, 0)))
-        self.profile_box = kit.combo(self.profile_bar, (), 18, self._profile_selected)
+        kit.small_button(top, "Settings", self._open_settings).pack(side="right")
+        self.profile_bar = tk.Frame(top, bg=c["bg"])
+        self.profile_bar.pack(side="right", padx=px((0, 6)))
+        self.profile_box = kit.combo(self.profile_bar, (), 14, self._profile_selected)
         self.profile_box.pack(side="left")
-        self.profile_menu_btn = kit.small_button(self.profile_bar, "Profiles", self._profile_menu)
-        self.profile_menu_btn.config(pady=px(5))
-        self.profile_menu_btn.pack(side="left", padx=px((6, 12)))
+        kit.tip(self.profile_box, "Profiles: each one remembers a full setup.")
+        self.profile_new_btn = kit.small_button(self.profile_bar, "+ New", self._new_profile)
+        self.profile_new_btn.pack(side="left", padx=px((6, 0)))
+        self.profile_menu_btn = kit.small_button(self.profile_bar, "•••", self._profile_menu)
+        self.profile_menu_btn.pack(side="left", padx=px((4, 0)))
+        kit.tip(self.profile_menu_btn, "Duplicate, rename, delete, reset, import or export")
 
         strip = tk.Frame(shell, bg=c["strip"], highlightbackground=c["strip_border"],
                          highlightthickness=1)
-        strip.pack(fill="x", pady=px((10, 10)))
+        strip.pack(fill="x", pady=px((8, 8)))
         inner = tk.Frame(strip, bg=c["strip"])
-        inner.pack(fill="x", padx=px(16), pady=px(10))
+        inner.pack(fill="x", padx=px(16), pady=px(7))
         line = tk.Frame(inner, bg=c["strip"])
         line.pack(fill="x")
         self.status_label = kit.label(line, "●  Ready", color=c["accent"], bold=True, bg=c["strip"])
         self.status_label.pack(side="left")
+        self.details_btn = kit.link(line, "Hide details" if self.details_visible else
+                                    "Show details", self._toggle_details, bg=c["strip"])
+        self.details_btn.pack(side="right", padx=px((12, 0)))
         self.count_label = kit.label(line, "0 clicks", bold=True, bg=c["strip"])
         self.count_label.pack(side="right")
         self.stats_label = kit.label(inner, "", 9, c["muted"], bg=c["strip"])
         self.advanced_notice = tk.Frame(shell, bg=c["strip"])
         self.advanced_notice.pack(fill="x", pady=px((0, 8)))
-        self.advanced_summary = kit.label(self.advanced_notice, "", 9, c["warn"], bg=c["strip"],
-                                          wraplength=px(440), justify="left")
-        self.advanced_summary.pack(anchor="w", padx=px(10), pady=px((6, 2)))
+        self.advanced_summary = kit.label(self.advanced_notice, "", 9, c["warn"], bg=c["strip"])
         notice_buttons = tk.Frame(self.advanced_notice, bg=c["strip"])
-        notice_buttons.pack(anchor="w", padx=px(10), pady=px((0, 6)))
-        self.review_advanced_btn = kit.small_button(notice_buttons, "Open Advanced", lambda: self._select_tab(True))
+        notice_buttons.pack(side="right", padx=px((6, 10)), pady=px(5))
+        self.advanced_summary.pack(side="left", padx=px((10, 0)))
+        self.review_advanced_btn = kit.small_button(notice_buttons, "Review", lambda: self._select_tab(True))
         self.review_advanced_btn.pack(side="left")
-        self.reset_advanced_btn = kit.small_button(notice_buttons, "Reset advanced", self._reset_advanced)
+        self.reset_advanced_btn = kit.small_button(notice_buttons, "Reset", self._reset_advanced)
         self.reset_advanced_btn.pack(side="left", padx=px((6, 0)))
 
         self.tabs = ttk.Notebook(shell)
@@ -197,8 +210,16 @@ class MainWindow:
         scroll_area.lift(self.tab_pages[0])
         self.body_canvas = canvas = tk.Canvas(scroll_area, bg=c["bg"], highlightthickness=0)
         scrollbar = ttk.Scrollbar(scroll_area, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
+
+        def scrolled(first, last):
+            scrollbar.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                scrollbar.pack_forget()
+            elif not scrollbar.winfo_manager():
+                scrollbar.pack(side="right", fill="y", before=canvas)
+
+        self.scrollbar = scrollbar
+        canvas.configure(yscrollcommand=scrolled)
         canvas.pack(side="left", fill="both", expand=True)
         body = self.run_controls = tk.Frame(canvas, bg=c["bg"])
         body_id = canvas.create_window((0, 0), window=body, anchor="nw")
@@ -210,17 +231,26 @@ class MainWindow:
         save = self._save_if_valid
 
         speed_card, speed = kit.card(body, "Speed")
+        self.preset_row = kit.row(speed, (0, 8))
+        kit.field_label(self.preset_row, "Preset")
+        self.preset_buttons = []
+        for title, ms, tip in PRESETS:
+            button = kit.small_button(self.preset_row, title, lambda ms=ms: self._preset(ms))
+            button.pack(side="left", padx=px((0, 6)))
+            kit.tip(button, tip)
+            self.preset_buttons.append((button, ms))
         r = self.base_speed_row = kit.row(speed)
+        self.speed_label = kit.field_label(r, "Click every")
         self.interval_entry = kit.entry(r, v["interval"], 9, save)
         self.interval_entry.pack(side="left")
-        self.unit_radios = [kit.radio(r, title, v["speed_unit"], value, self._unit_changed)
-                            for title, value in (("ms", "ms"), ("actions/sec", "cps"))]
-        for radio in self.unit_radios:
-            radio.pack(side="left", padx=px((6, 0)))
+        self.unit_box = kit.combo(r, UNIT_LABELS.values(), 11, self._unit_changed)
+        self.unit_box.pack(side="left", padx=px((6, 0)))
         self.speed_hint = kit.label(r, "", color=c["accent"], bold=True)
         self.speed_hint.pack(side="left", padx=px((14, 0)))
         r = self.random_row = kit.row(speed, (10, 0))
-        kit.check(r, "Randomize", v["randomize"], self._random_changed).pack(side="left")
+        randomize = kit.check(r, "Randomize", v["randomize"], self._random_changed)
+        randomize.pack(side="left")
+        kit.tip(randomize, "Vary the wait between actions instead of keeping it exactly even.")
         self.random_box = kit.combo(r, RANDOM_LABELS.values(), 10, self._random_changed)
         self.random_box.pack(side="left", padx=px((6, 6)))
         self.variance_frame = kit.frame(r)
@@ -234,11 +264,11 @@ class MainWindow:
 
         click_card, click = kit.card(body, "Click")
         r = kit.row(click)
-        kit.muted(r, "Button").pack(side="left", padx=px((0, 7)))
+        kit.field_label(r, "Button")
         self.button_box = kit.combo(r, BUTTON_LABELS.values(), 12, save)
         self.button_box.pack(side="left")
         r = kit.row(click, (8, 0))
-        kit.muted(r, "Type").pack(side="left", padx=px((0, 7)))
+        kit.field_label(r, "Type")
         self.type_radios = [kit.radio(r, title, v["click_type"], value, self._type_changed)
                             for title, value in (("Single", "single"), ("Double", "double"),
                                                  ("Triple", "triple"), ("Hold", "hold"))]
@@ -249,40 +279,44 @@ class MainWindow:
         self.hold_unit = kit.muted(r, "ms")
         self.hold_unit.pack(side="left")
         self.basic_repeat_row = kit.frame(click)
-        kit.muted(self.basic_repeat_row, "Stop after").pack(side="left", padx=px((0, 7)))
+        kit.field_label(self.basic_repeat_row, "Stop after")
         kit.entry(self.basic_repeat_row, v["repeat_count"], 8, save).pack(side="left")
         kit.muted(self.basic_repeat_row, "actions (0 = unlimited)").pack(side="left", padx=px((7, 0)))
         self.burst_row = kit.frame(click)
-        kit.muted(self.burst_row, "Burst").pack(side="left", padx=px((0, 7)))
+        kit.field_label(self.burst_row, "Burst", "Repeat the click this many times for each "
+                        "action. 1 means no burst.")
         self.burst_entry = kit.entry(self.burst_row, v["burst_count"], 4, save)
         self.burst_entry.pack(side="left")
-        kit.muted(self.burst_row, "actions,").pack(side="left", padx=px((1, 7)))
+        kit.muted(self.burst_row, "clicks,").pack(side="left", padx=px((5, 7)))
         self.burst_gap_entry = kit.entry(self.burst_row, v["burst_gap_ms"], 5, save)
         self.burst_gap_entry.pack(side="left")
         kit.muted(self.burst_row, "ms apart").pack(side="left", padx=px((5, 0)))
         self.click_note = kit.muted(click, "Each step in the sequence sets its own click.")
         r = self.trigger_row = kit.row(click, (8, 0))
-        kit.muted(r, "Start on hold").pack(side="left", padx=px((0, 7)))
+        kit.field_label(r, "Start on hold", "Hold this mouse button outside SteadyClick to "
+                        "start. Release it to stop.")
         self.trigger_box = kit.combo(r, ("Off", "Left", "Right"), 7, self._hold_changed)
         self.trigger_box.pack(side="left")
         kit.muted(r, "after").pack(side="left", padx=px(7))
         kit.entry(r, v["trigger_delay_ms"], 6, self._hold_changed).pack(side="left")
         kit.muted(r, "ms").pack(side="left", padx=px((5, 0)))
         self.trigger_note = kit.muted(click, "Hold to start. Release to stop.")
+        self.trigger_note.config(anchor="w")
 
         limits_card, limits = kit.card(body, "Run limits", "0 = unlimited")
         self.start_delay_row = kit.frame(limits)
-        kit.muted(self.start_delay_row, "Start delay").pack(side="left")
-        kit.entry(self.start_delay_row, v["start_delay_s"], 5, save).pack(side="left", padx=px((7, 4)))
+        kit.field_label(self.start_delay_row, "Start delay")
+        kit.entry(self.start_delay_row, v["start_delay_s"], 8, save).pack(side="left", padx=px((0, 5)))
         kit.muted(self.start_delay_row, "sec (0 = no delay)").pack(side="left")
         r = self.repeat_row = kit.row(limits)
-        kit.muted(r, "Stop after").pack(side="left")
+        kit.field_label(r, "Stop after")
         kit.entry(r, v["repeat_count"], 8, save).pack(side="left")
         self.repeat_unit = kit.muted(r, "times")
         self.repeat_unit.pack(side="left", padx=px((5, 0)))
         self.time_row = kit.frame(limits)
-        kit.muted(self.time_row, "Time limit").pack(side="left")
-        kit.entry(self.time_row, v["time_limit_s"], 6, save).pack(side="left", padx=px((7, 4)))
+        kit.field_label(self.time_row, "Time limit", "Counts clicking time only, not the start "
+                        "delay, pauses or waits for a window.")
+        kit.entry(self.time_row, v["time_limit_s"], 8, save).pack(side="left", padx=px((0, 5)))
         kit.muted(self.time_row, "active seconds").pack(side="left")
 
         position_card, position = kit.card(body, "Position")
@@ -294,12 +328,11 @@ class MainWindow:
             radio.pack(side="left", padx=px((0, 10)))
             self.position_radios.append(radio)
         self.xy_row = kit.frame(position)
-        kit.muted(self.xy_row, "X").pack(side="left", padx=px((0, 4)))
+        kit.field_label(self.xy_row, "Spot (X, Y)")
         self.x_entry = kit.entry(self.xy_row, v["x"], 6, save)
         self.x_entry.pack(side="left")
-        kit.muted(self.xy_row, "Y").pack(side="left", padx=px((8, 4)))
         self.y_entry = kit.entry(self.xy_row, v["y"], 6, save)
-        self.y_entry.pack(side="left")
+        self.y_entry.pack(side="left", padx=px((6, 0)))
         self.pick_btn = kit.small_button(self.xy_row, "Pick spot", self._pick_fixed)
         self.pick_btn.pack(side="left", padx=px((15, 5)))
         self.show_btn = kit.small_button(self.xy_row, "Show spot", self._show_fixed)
@@ -310,16 +343,19 @@ class MainWindow:
         kit.small_button(self.seq_row, "Edit sequence", self.open_editor).pack(
             side="left", padx=px((12, 0)))
         self.extras_row = kit.frame(position)
-        kit.muted(self.extras_row, "Variation ±").pack(side="left")
+        kit.field_label(self.extras_row, "Variation ±", "Click up to this many pixels away from "
+                        "the spot, at random.")
         self.spread_entry = kit.entry(self.extras_row, v["spread_px"], 4, save)
-        self.spread_entry.pack(side="left", padx=px((4, 4)))
+        self.spread_entry.pack(side="left", padx=px((0, 5)))
         kit.muted(self.extras_row, "px").pack(side="left")
         self.return_check = kit.check(self.extras_row, "Return cursor after each action",
                                       v["return_cursor"], save)
         self.return_check.pack(side="left", padx=px((16, 0)))
         self.window_rows = kit.frame(position)
         r = kit.row(self.window_rows)
-        kit.check(r, "Target window", v["use_window"], self._use_window_changed).pack(side="left")
+        target = kit.check(r, "Target window", v["use_window"], self._use_window_changed)
+        target.pack(side="left")
+        kit.tip(target, "Only click inside one program's window. Spots move with it.")
         self.window_label = kit.label(r, "", bold=True)
         self.window_label.pack(side="left", padx=px((2, 0)))
         kit.small_button(r, "Choose window", self._choose_window).pack(side="right")
@@ -329,8 +365,9 @@ class MainWindow:
         self.focus_check.pack(side="left", padx=px((22, 0)))
 
         safety_card, safety = kit.card(body, "Safety")
-        kit.check(safety, "Stop at screen corners", v["corner_failsafe"],
-                  save).pack(anchor="w")
+        corners = kit.check(safety, "Stop at screen corners", v["corner_failsafe"], save)
+        corners.pack(anchor="w")
+        kit.tip(corners, "Push the mouse into any corner of the screen to stop at once.")
         kit.check(safety, f"Cap speed at {ms_to_cps(GUARD_MIN_INTERVAL_MS):g} clicks/sec",
                   v["speed_guard"], self._guard_changed).pack(anchor="w", pady=px((4, 0)))
         kit.check(safety, "Pause when I move the mouse",
@@ -362,13 +399,19 @@ class MainWindow:
         self.basic_cards = (speed_card, click_card, position_card)
         self.layout_left = (speed_card, click_card, limits_card, safety_card)
         self.layout_right = (position_card,)
+        self.cards = (*self.layout_left, position_card)
+        for card in self.cards:
+            kit.make_collapsible(card, self._toggle_card)
+
+        self._collect_entries()
 
         footer = tk.Frame(shell, bg=c["bg"])
-        footer.pack(fill="x", pady=px((1, 7)))
-        self.details_btn = kit.link(footer, "Show details", self._toggle_details)
-        self.details_btn.pack(side="left")
+        footer.pack(fill="x", pady=px((5, 7)))
+        kit.label(footer, "Esc = stop", 9, c["muted"], bg=c["bg"]).pack(side="right", anchor="n")
 
-        kit.label(footer, "Esc = stop", 9, c["muted"], bg=c["bg"]).pack(side="right")
+        self.run_summary = kit.label(footer, "", 10, bg=c["bg"], justify="left",
+                                     wraplength=px(405))
+        self.run_summary.pack(side="left")
 
         buttons = tk.Frame(shell, bg=c["bg"])
         buttons.pack(fill="x")
@@ -388,9 +431,15 @@ class MainWindow:
         self.root.update_idletasks()
         width = self.kit.px(ADVANCED_WIDTH if self.vars["show_advanced"].get() else BASIC_WIDTH)
         left, top, right, bottom = winapi.work_area(self.root.winfo_rootx(), self.root.winfo_rooty())
-        height = min(self.run_controls.winfo_reqheight() + self.kit.px(300) + (self.advanced_notice.winfo_reqheight() if self.advanced_notice.winfo_manager() else 0),
-                     bottom - top - self.kit.px(100))
-        self.root.minsize(width - self.kit.px(20), height)
+        # Swap the tab page's requested height for the height the controls need.
+        page = max(p.winfo_reqheight() for p in self.tab_pages)
+        height = (self.shell.winfo_reqheight() + self.kit.px(24 + 4) - page
+                  + self.run_controls.winfo_reqheight())
+        height = min(height, bottom - top - self.kit.px(100))
+        if self.vars["show_advanced"].get():
+            height = min(max(height, self.kit.px(600)), self.kit.px(780),
+                         bottom - top - self.kit.px(100))
+        self.root.minsize(width - self.kit.px(20), min(height, self.kit.px(600)))
         y = self.root.winfo_y()
         if y + height > bottom - self.kit.px(80):  # keep the buttons above the taskbar
             self.root.geometry(f"{width}x{height}+{self.root.winfo_x()}"
@@ -403,7 +452,7 @@ class MainWindow:
         self.preferences_window.lift()
 
     def _scroll_body(self, event):
-        if event.widget.winfo_toplevel() == self.root:
+        if event.widget.winfo_toplevel() == self.root and self.scrollbar.winfo_manager():
             self.body_canvas.yview_scroll(-int(event.delta / 120), "units")
 
     def _toggle_details(self):
@@ -427,6 +476,10 @@ class MainWindow:
                     visit(widget)
             visit(self.run_controls)
             visit(self.preferences_window)
+            for card in self.cards:  # looking inside a section is always fine
+                self.locked_widgets.pop(card.toggle, None)
+                card.toggle.config(state="normal")
+            self.profile_new_btn.config(state="disabled")
             self.profile_menu_btn.config(state="disabled")
             self.tabs.tab(0 if self.vars["show_advanced"].get() else 1, state="disabled")
             self.review_advanced_btn.config(state="disabled")
@@ -436,6 +489,7 @@ class MainWindow:
                 if widget.winfo_exists():
                     widget.configure(state=state)
             self.locked_widgets.clear()
+            self.profile_new_btn.config(state="normal")
             self.profile_menu_btn.config(state="normal")
             for page in self.tab_pages:
                 self.tabs.tab(page, state="normal")
@@ -454,7 +508,7 @@ class MainWindow:
         """Show a full Settings object in the widgets."""
         v = self.vars
         v["speed_unit"].set(s.speed_unit)
-        v["interval"].set(self._interval_text(s.interval_ms, s.speed_unit))
+        self._show_interval(s.interval_ms)
         for name in INT_FIELDS:
             v[name].set(str(getattr(s, name)))
         for name in ("click_type", "position", *BOOL_FIELDS):
@@ -476,6 +530,7 @@ class MainWindow:
         """Bring widget states in line with the variables."""
         self.button_box.set(BUTTON_LABELS[getattr(self, "button_choice", "Left")])
         self.trigger_box.set(self.trigger_choice)
+        self.unit_box.set(UNIT_LABELS[self.vars["speed_unit"].get()])
         self.theme_box.set(THEME_LABELS[self.theme_pref])
         self.random_box.set(RANDOM_LABELS[self.random_mode])
         self._random_changed(save=False)
@@ -489,30 +544,57 @@ class MainWindow:
 
     @staticmethod
     def _interval_text(ms: float, unit: str) -> str:
-        return fmt_number(ms_to_cps(ms), 3) if unit == "cps" else fmt_number(ms, 2)
+        value = ms_to_cps(ms) if unit == "cps" else ms / UNIT_MS[unit]
+        if unit == "ms":
+            return fmt_number(value, 2)
+        return fmt_number(value, max(3, 2 - math.floor(math.log10(value))))
+
+    def _show_interval(self, ms: float):
+        """Fill in the speed. The exact value is kept, since the text may be rounded."""
+        unit = self.vars["speed_unit"].get()
+        text = self._interval_text(ms, unit)
+        self.shown_interval = (text, unit, ms)
+        self.vars["interval"].set(text)
 
     def _interval_ms(self) -> float:
         text = self.vars["interval"].get().strip().replace(",", "")
+        unit = self.vars["speed_unit"].get()
+        if self.shown_interval and self.shown_interval[:2] == (text, unit):
+            return self.shown_interval[2]
         try:
             value = float(text)
         except ValueError:
             raise ValueError("Enter a number for the speed.") from None
         if not value > 0 or value != value or value == float("inf"):
             raise ValueError("The speed must be above zero.")
-        return cps_to_ms(value) if self.vars["speed_unit"].get() == "cps" else value
+        return cps_to_ms(value) if unit == "cps" else value * UNIT_MS[unit]
 
     def _settings(self) -> Settings:
         v = self.vars
         values = {}
+        saved = self.store.current()
         for name in INT_FIELDS:
             try:
-                values[name] = int(v[name].get().strip().replace(",", ""))
+                values[name] = self._int_value(name)
             except ValueError:
-                raise ValueError(f"Enter a whole number for the {FIELD_NAMES[name]}.") from None
+                if self._field_applies(name):
+                    raise
+                # A bad value in a field this mode doesn't use mustn't block the run.
+                values[name] = getattr(saved, name)
+        if (values["range_min_ms"] > values["range_max_ms"]
+                and not self._field_applies("range_min_ms")):
+            values.update(range_min_ms=saved.range_min_ms, range_max_ms=saved.range_max_ms)
+        try:
+            interval_ms = self._interval_ms()
+            check_field("interval_ms", interval_ms)
+        except ValueError:
+            if self._field_applies("interval"):
+                raise
+            interval_ms = saved.interval_ms
         self.button_choice = LABEL_BUTTONS.get(self.button_box.get(), "Left")
         target = self.target or {"exe": "", "cls": "", "title": ""}
         s = Settings(
-            interval_ms=self._interval_ms(), speed_unit=v["speed_unit"].get(),
+            interval_ms=interval_ms, speed_unit=v["speed_unit"].get(),
             button=self.button_choice, click_type=v["click_type"].get(),
             position=v["position"].get(), sequence=tuple(self.sequence),
             window_exe=target["exe"], window_cls=target["cls"], window_title=target["title"],
@@ -531,8 +613,201 @@ class MainWindow:
             self.store.update(s)
             self._save(self.store)
         except (ValueError, OSError):
-            pass  # Start reports problems; don't nag while the user is typing.
+            pass  # The field itself shows what's wrong, and Start explains it.
         self._update_advanced_notice()
+        self._check_fields()
+
+    # Field problems -----------------------------------------------------
+
+    def _collect_entries(self):
+        """Map each field to its entries and the card row each one sits in."""
+        self.field_entries: dict[str, list] = {}
+        self.error_labels: dict[tk.Misc, tk.Label] = {}
+        names = {str(self.vars[name]): name for name in ("interval", *INT_FIELDS)}
+
+        def visit(parent, row):
+            for widget in parent.winfo_children():
+                if isinstance(widget, tk.Entry) and not isinstance(widget, ttk.Entry):
+                    name = names[str(widget.cget("textvariable"))]
+                    self.field_entries.setdefault(name, []).append((widget, row))
+                elif isinstance(widget, tk.Frame):
+                    visit(widget, row or widget)
+
+        for card in self.cards:
+            visit(card.content, None)
+            for row in card.content.winfo_children():
+                if isinstance(row, tk.Frame):
+                    row.card = card
+
+    def _field_applies(self, name) -> bool:
+        """Whether the current mode uses this field at all."""
+        position = self.vars["position"].get()
+        sequence = position == "Sequence"
+        ranged = self.random_mode == "range" and not sequence
+        if name in ("x", "y"):
+            return position == "Fixed"
+        if name == "spread_px":
+            return position != "Cursor"
+        if name in ("burst_count", "burst_gap_ms"):
+            return not sequence
+        if name == "hold_ms":
+            return self.vars["click_type"].get() == "hold" and not sequence
+        if name == "resume_after_s":
+            return self.vars["pause_on_move"].get()
+        if name in ("range_min_ms", "range_max_ms"):
+            return ranged
+        if name == "variance_ms":
+            return not ranged
+        if name == "interval":
+            return not sequence and not (ranged and self.vars["randomize"].get())
+        return True
+
+    def _int_value(self, name) -> int:
+        try:
+            value = int(self.vars[name].get().strip().replace(",", ""))
+        except ValueError:
+            raise ValueError(f"Enter a whole number for the {FIELD_NAMES[name]}.") from None
+        check_field(name, value)
+        return value
+
+    def _field_problem(self, name) -> str | None:
+        if not self._field_applies(name):
+            return None
+        capped = self.vars["speed_guard"].get()
+        cap = (f"Faster than the {ms_to_cps(GUARD_MIN_INTERVAL_MS):g} clicks/sec cap. "
+               "Slow down, or turn off the cap under Advanced > Safety.")
+        try:
+            if name == "interval":
+                ms = self._interval_ms()
+                check_field("interval_ms", ms)
+                return cap if capped and ms < GUARD_MIN_INTERVAL_MS else None
+            value = self._int_value(name)
+        except ValueError as exc:
+            return str(exc)
+        if (name == "range_min_ms" and capped and self.vars["randomize"].get()
+                and value < GUARD_MIN_INTERVAL_MS):
+            return cap
+        if name == "range_max_ms":
+            try:
+                if value < self._int_value("range_min_ms"):
+                    return "The longest wait can't be shorter than the shortest wait."
+            except ValueError:
+                pass  # reported on the other field
+        return None
+
+    def _check_fields_soon(self):
+        """Wait for a pause in typing, so a half-typed number isn't flagged."""
+        if self.field_check is not None:
+            self.root.after_cancel(self.field_check)
+        self.field_check = self.root.after(500, self._check_fields)
+
+    def _check_fields(self):
+        """Mark every invalid field and explain it below its row."""
+        if self.field_check is not None:
+            self.root.after_cancel(self.field_check)
+            self.field_check = None
+        messages, broken = {}, set()
+        for name, places in self.field_entries.items():
+            problem = self._field_problem(name)
+            if problem:
+                broken.update(row.card for _widget, row in places)
+            for widget, row in places:
+                self.kit.mark_entry(widget, problem is not None)
+                if problem and row.winfo_manager():
+                    messages.setdefault(row, problem)
+        for row, label in self.error_labels.items():
+            if row not in messages:
+                label.pack_forget()
+        for row, text in messages.items():
+            label = self.error_labels.get(row)
+            if label is None:
+                label = self.error_labels[row] = self.kit.label(
+                    row.master, "", 9, self.c["danger"], justify="left",
+                    wraplength=self.kit.px(430))
+            label.config(text=text)
+            label.pack(anchor="w", pady=self.kit.px((3, 0)), after=row)
+        self._describe(broken)
+        self._grow_to_fit()
+
+    def _describe(self, broken):
+        """Refresh the sentence above Start, the section summaries and the presets."""
+        c = self.c
+        try:
+            s = self._settings()
+        except ValueError:
+            s = self.store.current()
+        if broken:
+            hidden = not any(widget.winfo_manager() and row.winfo_manager()
+                             for name, places in self.field_entries.items()
+                             if self._field_problem(name) for widget, row in places)
+            self.run_summary.config(fg=c["danger"], text=(
+                "Fix the invalid value in Advanced to start." if hidden
+                else "Fix the value marked in red to start."))
+        else:
+            self.run_summary.config(text=run_text(s), fg=c["ink"])
+        texts = section_texts(s)
+        for card in self.cards:
+            bad = card in broken
+            card.summary.config(text="Needs fixing" if bad else
+                                "" if card.name in self.open_cards else texts[card.name],
+                                fg=c["danger"] if bad else c["muted"])
+        try:
+            current = self._interval_ms() if self._field_applies("interval") else None
+        except ValueError:
+            current = None
+        for button, ms in self.preset_buttons:
+            chosen = current is not None and abs(current - ms) < 0.005
+            button.config(bg=c["button"] if chosen else c["pale"],
+                          fg=c["on_button"] if chosen else c["accent"],
+                          activebackground=c["button_active"] if chosen else c["pale_active"],
+                          activeforeground=c["on_button"] if chosen else c["accent"])
+
+    def _toggle_card(self, card):
+        self.open_cards ^= {card.name}
+        opened = card.name in self.open_cards
+        self.kit.set_card(card, True, opened)
+        self._check_fields()
+        self.root.update_idletasks()
+        if self.run_controls.winfo_reqheight() > self.body_canvas.winfo_height():
+            self._fit_window()
+            self.root.update_idletasks()
+        if opened:
+            self._scroll_to(card)
+
+    def _grow_to_fit(self):
+        """Basic never needs scrolling, so make room when it gains a row."""
+        self.root.update_idletasks()
+        if (not self.vars["show_advanced"].get() and self.body_canvas.winfo_ismapped()
+                and self.run_controls.winfo_reqheight() > self.body_canvas.winfo_height()):
+            self._fit_window()
+
+    def _focus_problem(self):
+        """Take the user to the first invalid field, opening Advanced if it's there."""
+        for name, places in self.field_entries.items():
+            if self._field_problem(name) is None:
+                continue
+            if not any(widget.winfo_ismapped() for widget, _row in places):
+                self._select_tab(True)
+                self.root.update_idletasks()
+            if self.vars["show_advanced"].get():
+                for card in {row.card for _widget, row in places}:
+                    if card.name not in self.open_cards:
+                        self._toggle_card(card)
+                self.root.update()
+            for widget, row in places:
+                if row.winfo_manager() and widget.winfo_ismapped():
+                    widget.focus_set()
+                    widget.selection_range(0, "end")
+                    self._scroll_to(widget)
+                    return
+
+    def _scroll_to(self, widget):
+        top = widget.winfo_rooty() - self.run_controls.winfo_rooty()
+        first, last = (part * self.run_controls.winfo_height() for part in self.body_canvas.yview())
+        if top < first or top + widget.winfo_height() > last:
+            gap = 0 if widget in self.cards else self.kit.px(40)
+            self.body_canvas.yview_moveto(max(0, top - gap)
+                                          / self.run_controls.winfo_height())
 
     # Reactions ----------------------------------------------------------
 
@@ -576,6 +851,8 @@ class MainWindow:
     def _update_speed_hint(self):
         if not hasattr(self, "speed_hint"):
             return
+        self.speed_label.config(text="Rate" if self.vars["speed_unit"].get() == "cps"
+                                else "Click every")
         if self.vars["position"].get() == "Sequence":
             self.speed_hint.config(text="Each step sets its own wait")
             return
@@ -586,34 +863,39 @@ class MainWindow:
                 text = (f"About {fmt_number(ms_to_cps(high), 1)} to "
                         f"{fmt_number(ms_to_cps(low), 1)} actions/sec")
                 if low > high:
-                    text = "Check the range"
+                    text = ""
             except (ValueError, ZeroDivisionError):
-                text = "Check the range"
+                text = ""  # the field shows what's wrong
             self.speed_hint.config(text=text)
             return
         try:
             ms = self._interval_ms()
             if self.vars["speed_unit"].get() == "cps":
-                text = f"Every {fmt_number(ms, 1)} ms"
+                text = f"Every {duration(ms)}"
             else:
-                text = f"About {fmt_number(ms_to_cps(ms), 1)} actions/sec"
+                rate = ms_to_cps(ms)
+                text = (f"About {fmt_number(rate, 1)} actions/sec" if rate >= 1 else
+                        f"About {fmt_number(rate * 60, 1)} a minute")
             if self.vars["speed_guard"].get() and ms < GUARD_MIN_INTERVAL_MS:
-                text = "Above the speed cap"
+                text = ""
         except ValueError:
-            text = "Check the number"
+            text = ""  # the field shows what's wrong
         self.speed_hint.config(text=text)
 
     def _unit_changed(self):
-        new = self.vars["speed_unit"].get()
-        self.vars["speed_unit"].set("ms" if new == "cps" else "cps")
+        new = LABEL_UNITS[self.unit_box.get()]
         try:
             ms = self._interval_ms()
         except ValueError:
             ms = None
         self.vars["speed_unit"].set(new)
         if ms is not None:
-            self.vars["interval"].set(self._interval_text(ms, new))
+            self._show_interval(ms)
         self._update_speed_hint()
+        self._save_if_valid()
+
+    def _preset(self, ms):
+        self._show_interval(ms)
         self._save_if_valid()
 
     def _type_changed(self, save=True):
@@ -634,7 +916,10 @@ class MainWindow:
         elif not cursor:
             self.xy_row.pack(fill="x")
         self.base_speed_row.pack_forget()
+        self.preset_row.pack_forget()
         if not sequence:
+            self.preset_row.pack(fill="x", pady=self.kit.px((0, 8)),
+                                 before=self.random_row if self.random_row.winfo_manager() else None)
             self.base_speed_row.pack(fill="x", before=self.random_row if self.random_row.winfo_manager() else None)
         if advanced:
             self.extras_row.pack(fill="x", pady=self.kit.px((8, 0)))
@@ -646,7 +931,7 @@ class MainWindow:
         click_state = "disabled" if sequence else "normal"
         self.button_box.config(state="disabled" if sequence else "readonly")
         for widget in (*self.type_radios, self.burst_entry, self.burst_gap_entry,
-                       self.interval_entry, *self.unit_radios):
+                       self.interval_entry):
             widget.config(state=click_state)
         if sequence and advanced:
             self.click_note.pack(anchor="w", pady=self.kit.px((8, 0)))
@@ -662,6 +947,7 @@ class MainWindow:
         self._type_changed(save=False)
         self._random_changed(save=False)
         self._update_advanced_notice()
+        self._check_fields()
         if save:
             self._save_if_valid()
 
@@ -680,8 +966,9 @@ class MainWindow:
         if not sequence:
             state = "disabled" if ranged else "normal"
             self.interval_entry.config(state=state)
-            for radio in self.unit_radios:
-                radio.config(state=state)
+            self.unit_box.config(state="disabled" if ranged else "readonly")
+            for button, _ms in self.preset_buttons:
+                button.config(state=state)
         self._update_speed_hint()
         if save:
             self._save_if_valid()
@@ -737,7 +1024,12 @@ class MainWindow:
             s = self.store.current()
         options = active_advanced_options(s)
         visible = bool(options) and not self.vars["show_advanced"].get()
-        self.advanced_summary.config(text="Advanced options active: " + ", ".join(options))
+        options.sort(key=lambda name: not name.endswith(" off"))  # weakened safety first
+        text = "Also on: " if not any(o.endswith(" off") for o in options) else "Note: "
+        text += ", ".join(options[:3])
+        if len(options) > 3:
+            text += f" +{len(options) - 3} more"
+        self.advanced_summary.config(text=text)
         was_visible = bool(self.advanced_notice.winfo_manager())
         if visible:
             self.advanced_notice.pack(fill="x", pady=self.kit.px((0, 8)), before=self.tabs)
@@ -811,7 +1103,7 @@ class MainWindow:
             for card in cards:
                 card.pack(in_=column, fill="x", pady=self.kit.px((0, 6)))
                 card.lift(column)  # cards were created before the column frames
-
+                self.kit.set_card(card, advanced, card.name in self.open_cards)
 
     def _set_idle_labels(self):
         c = self.c
@@ -868,8 +1160,7 @@ class MainWindow:
     def _profile_menu(self):
         menu = self.kit.menu(self.root)
         idle = "normal" if self.run_id is None else "disabled"
-        for label, command in (("New profile...", self._new_profile),
-                               ("Duplicate", self._duplicate_profile),
+        for label, command in (("Duplicate", self._duplicate_profile),
                                ("Rename...", self._rename_profile),
                                ("Delete", self._delete_profile),
                                ("Reset to defaults", self._reset_profile)):
@@ -1155,6 +1446,12 @@ class MainWindow:
             return
         if self.editor and self.editor.recorder:
             return
+        if self.editor and not self.editor.flush():
+            self._show_window()
+            self.editor.win.lift()
+            messagebox.showerror("Check your sequence", self.editor.status.cget("text"),
+                                 parent=self.editor.win)
+            return
         try:
             s = self._settings()
             self._preflight(s)
@@ -1162,6 +1459,8 @@ class MainWindow:
             self._save(self.store)
         except ValueError as exc:
             messagebox.showerror("Check your settings", str(exc), parent=self.root)
+            self._check_fields()
+            self._focus_problem()
             return
         except OSError as exc:
             messagebox.showerror("Could not save settings", str(exc), parent=self.root)
@@ -1209,7 +1508,8 @@ class MainWindow:
                 State.RUNNING: ("Running", c["accent"], "Pause"),
                 State.WAITING: ("Waiting", c["accent"], "Pause"),
                 State.PAUSED: (self._paused_text(data), c["warn"], "Resume"),
-                State.BLOCKED: (f"Waiting for {data.get('window', 'the window')}", c["warn"],
+                State.BLOCKED: ("Move the mouse to your target" if data.get("over_app") else
+                                f"Waiting for {data.get('window', 'the window')}", c["warn"],
                                 "Pause"),
             }.get(state, (None, None, None))
             if text:
