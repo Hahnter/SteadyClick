@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import os
 import sys
 
 IS_WINDOWS = sys.platform == "win32"
@@ -142,6 +143,10 @@ class WindowsMouse:
     screen = staticmethod(virtual_screen)
     monitor = staticmethod(monitor_bounds)
 
+    @staticmethod
+    def over_app(x: int, y: int) -> bool:
+        return over_app(x, y)
+
 
 def high_resolution_timer(enable: bool) -> None:
     """Ask Windows for 1 ms timer resolution while a run is active."""
@@ -261,6 +266,16 @@ def window_at(x: int, y: int):
     """Top-level window under a screen point, or None."""
     hwnd = user32.WindowFromPoint(POINT(x, y))
     return user32.GetAncestor(hwnd, GA_ROOT) if hwnd else None
+
+
+def over_app(x: int, y: int) -> bool:
+    """Whether a screen point is on one of this program's own windows."""
+    hwnd = window_at(x, y)
+    if not hwnd:
+        return False
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value == os.getpid()
 
 
 def describe_window(hwnd) -> dict:

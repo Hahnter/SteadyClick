@@ -104,6 +104,9 @@ class MainWindow:
         for name in BOOL_FIELDS:
             self.vars[name] = tk.BooleanVar()
         self.vars["interval"].trace_add("write", lambda *_: self._update_speed_hint())
+        self.field_check = None
+        for name in ("interval", *INT_FIELDS):
+            self.vars[name].trace_add("write", lambda *_: self._check_fields_soon())
 
         self.icons = [photo(size) for size in (16, 32, 48)]
         root.iconphoto(True, *self.icons)
@@ -197,8 +200,16 @@ class MainWindow:
         scroll_area.lift(self.tab_pages[0])
         self.body_canvas = canvas = tk.Canvas(scroll_area, bg=c["bg"], highlightthickness=0)
         scrollbar = ttk.Scrollbar(scroll_area, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
+
+        def scrolled(first, last):
+            scrollbar.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                scrollbar.pack_forget()
+            elif not scrollbar.winfo_manager():
+                scrollbar.pack(side="right", fill="y", before=canvas)
+
+        self.scrollbar = scrollbar
+        canvas.configure(yscrollcommand=scrolled)
         canvas.pack(side="left", fill="both", expand=True)
         body = self.run_controls = tk.Frame(canvas, bg=c["bg"])
         body_id = canvas.create_window((0, 0), window=body, anchor="nw")
@@ -363,6 +374,8 @@ class MainWindow:
         self.layout_left = (speed_card, click_card, limits_card, safety_card)
         self.layout_right = (position_card,)
 
+        self._collect_entries(body)
+
         footer = tk.Frame(shell, bg=c["bg"])
         footer.pack(fill="x", pady=px((1, 7)))
         self.details_btn = kit.link(footer, "Show details", self._toggle_details)
@@ -403,7 +416,7 @@ class MainWindow:
         self.preferences_window.lift()
 
     def _scroll_body(self, event):
-        if event.widget.winfo_toplevel() == self.root:
+        if event.widget.winfo_toplevel() == self.root and self.scrollbar.winfo_manager():
             self.body_canvas.yview_scroll(-int(event.delta / 120), "units")
 
     def _toggle_details(self):
@@ -504,15 +517,29 @@ class MainWindow:
     def _settings(self) -> Settings:
         v = self.vars
         values = {}
+        saved = self.store.current()
         for name in INT_FIELDS:
             try:
-                values[name] = int(v[name].get().strip().replace(",", ""))
+                values[name] = self._int_value(name)
             except ValueError:
-                raise ValueError(f"Enter a whole number for the {FIELD_NAMES[name]}.") from None
+                if self._field_applies(name):
+                    raise
+                # A bad value in a field this mode doesn't use mustn't block the run.
+                values[name] = getattr(saved, name)
+        if (values["range_min_ms"] > values["range_max_ms"]
+                and not self._field_applies("range_min_ms")):
+            values.update(range_min_ms=saved.range_min_ms, range_max_ms=saved.range_max_ms)
+        try:
+            interval_ms = self._interval_ms()
+            check_field("interval_ms", interval_ms)
+        except ValueError:
+            if self._field_applies("interval"):
+                raise
+            interval_ms = saved.interval_ms
         self.button_choice = LABEL_BUTTONS.get(self.button_box.get(), "Left")
         target = self.target or {"exe": "", "cls": "", "title": ""}
         s = Settings(
-            interval_ms=self._interval_ms(), speed_unit=v["speed_unit"].get(),
+            interval_ms=interval_ms, speed_unit=v["speed_unit"].get(),
             button=self.button_choice, click_type=v["click_type"].get(),
             position=v["position"].get(), sequence=tuple(self.sequence),
             window_exe=target["exe"], window_cls=target["cls"], window_title=target["title"],
@@ -531,8 +558,145 @@ class MainWindow:
             self.store.update(s)
             self._save(self.store)
         except (ValueError, OSError):
-            pass  # Start reports problems; don't nag while the user is typing.
+            pass  # The field itself shows what's wrong, and Start explains it.
         self._update_advanced_notice()
+        self._check_fields()
+
+    # Field problems -----------------------------------------------------
+
+    def _collect_entries(self, body):
+        """Map each field to its entries and the card row each one sits in."""
+        self.field_entries: dict[str, list] = {}
+        self.error_labels: dict[tk.Misc, tk.Label] = {}
+        names = {str(self.vars[name]): name for name in ("interval", *INT_FIELDS)}
+
+        def visit(parent, row):
+            for widget in parent.winfo_children():
+                if isinstance(widget, tk.Entry) and not isinstance(widget, ttk.Entry):
+                    name = names[str(widget.cget("textvariable"))]
+                    self.field_entries.setdefault(name, []).append((widget, row))
+                elif isinstance(widget, tk.Frame):
+                    visit(widget, row or widget)
+
+        for card in body.winfo_children():
+            for inner in card.winfo_children():
+                visit(inner, None)
+
+    def _field_applies(self, name) -> bool:
+        """Whether the current mode uses this field at all."""
+        position = self.vars["position"].get()
+        sequence = position == "Sequence"
+        ranged = self.random_mode == "range" and not sequence
+        if name in ("x", "y"):
+            return position == "Fixed"
+        if name == "spread_px":
+            return position != "Cursor"
+        if name in ("burst_count", "burst_gap_ms"):
+            return not sequence
+        if name == "hold_ms":
+            return self.vars["click_type"].get() == "hold" and not sequence
+        if name == "resume_after_s":
+            return self.vars["pause_on_move"].get()
+        if name in ("range_min_ms", "range_max_ms"):
+            return ranged
+        if name == "variance_ms":
+            return not ranged
+        if name == "interval":
+            return not sequence and not (ranged and self.vars["randomize"].get())
+        return True
+
+    def _int_value(self, name) -> int:
+        try:
+            value = int(self.vars[name].get().strip().replace(",", ""))
+        except ValueError:
+            raise ValueError(f"Enter a whole number for the {FIELD_NAMES[name]}.") from None
+        check_field(name, value)
+        return value
+
+    def _field_problem(self, name) -> str | None:
+        if not self._field_applies(name):
+            return None
+        capped = self.vars["speed_guard"].get()
+        cap = (f"Faster than the {ms_to_cps(GUARD_MIN_INTERVAL_MS):g} clicks/sec cap. "
+               "Slow down, or turn off the cap under Advanced > Safety.")
+        try:
+            if name == "interval":
+                ms = self._interval_ms()
+                check_field("interval_ms", ms)
+                return cap if capped and ms < GUARD_MIN_INTERVAL_MS else None
+            value = self._int_value(name)
+        except ValueError as exc:
+            return str(exc)
+        if (name == "range_min_ms" and capped and self.vars["randomize"].get()
+                and value < GUARD_MIN_INTERVAL_MS):
+            return cap
+        if name == "range_max_ms":
+            try:
+                if value < self._int_value("range_min_ms"):
+                    return "The longest wait can't be shorter than the shortest wait."
+            except ValueError:
+                pass  # reported on the other field
+        return None
+
+    def _check_fields_soon(self):
+        """Wait for a pause in typing, so a half-typed number isn't flagged."""
+        if self.field_check is not None:
+            self.root.after_cancel(self.field_check)
+        self.field_check = self.root.after(500, self._check_fields)
+
+    def _check_fields(self):
+        """Mark every invalid field and explain it below its row."""
+        if self.field_check is not None:
+            self.root.after_cancel(self.field_check)
+            self.field_check = None
+        messages = {}
+        for name, places in self.field_entries.items():
+            problem = self._field_problem(name)
+            for widget, row in places:
+                self.kit.mark_entry(widget, problem is not None)
+                if problem and row.winfo_manager():
+                    messages.setdefault(row, problem)
+        for row, label in self.error_labels.items():
+            if row not in messages:
+                label.pack_forget()
+        for row, text in messages.items():
+            label = self.error_labels.get(row)
+            if label is None:
+                label = self.error_labels[row] = self.kit.label(
+                    row.master, "", 9, self.c["danger"], justify="left",
+                    wraplength=self.kit.px(430))
+            label.config(text=text)
+            label.pack(anchor="w", pady=self.kit.px((3, 0)), after=row)
+        self._grow_to_fit()
+
+    def _grow_to_fit(self):
+        """Basic never needs scrolling, so make room when it gains a row."""
+        self.root.update_idletasks()
+        if (not self.vars["show_advanced"].get() and self.body_canvas.winfo_ismapped()
+                and self.run_controls.winfo_reqheight() > self.body_canvas.winfo_height()):
+            self._fit_window()
+
+    def _focus_problem(self):
+        """Take the user to the first invalid field, opening Advanced if it's there."""
+        for name, places in self.field_entries.items():
+            if self._field_problem(name) is None:
+                continue
+            if not any(widget.winfo_ismapped() for widget, _row in places):
+                self._select_tab(True)
+                self.root.update_idletasks()
+            for widget, row in places:
+                if row.winfo_manager() and widget.winfo_ismapped():
+                    widget.focus_set()
+                    widget.selection_range(0, "end")
+                    self._scroll_to(widget)
+                    return
+
+    def _scroll_to(self, widget):
+        top = widget.winfo_rooty() - self.run_controls.winfo_rooty()
+        first, last = (part * self.run_controls.winfo_height() for part in self.body_canvas.yview())
+        if top < first or top + widget.winfo_height() > last:
+            self.body_canvas.yview_moveto(max(0, top - self.kit.px(40))
+                                          / self.run_controls.winfo_height())
 
     # Reactions ----------------------------------------------------------
 
@@ -586,9 +750,9 @@ class MainWindow:
                 text = (f"About {fmt_number(ms_to_cps(high), 1)} to "
                         f"{fmt_number(ms_to_cps(low), 1)} actions/sec")
                 if low > high:
-                    text = "Check the range"
+                    text = ""
             except (ValueError, ZeroDivisionError):
-                text = "Check the range"
+                text = ""  # the field shows what's wrong
             self.speed_hint.config(text=text)
             return
         try:
@@ -598,9 +762,9 @@ class MainWindow:
             else:
                 text = f"About {fmt_number(ms_to_cps(ms), 1)} actions/sec"
             if self.vars["speed_guard"].get() and ms < GUARD_MIN_INTERVAL_MS:
-                text = "Above the speed cap"
+                text = ""
         except ValueError:
-            text = "Check the number"
+            text = ""  # the field shows what's wrong
         self.speed_hint.config(text=text)
 
     def _unit_changed(self):
@@ -662,6 +826,7 @@ class MainWindow:
         self._type_changed(save=False)
         self._random_changed(save=False)
         self._update_advanced_notice()
+        self._check_fields()
         if save:
             self._save_if_valid()
 
@@ -1155,6 +1320,12 @@ class MainWindow:
             return
         if self.editor and self.editor.recorder:
             return
+        if self.editor and not self.editor.flush():
+            self._show_window()
+            self.editor.win.lift()
+            messagebox.showerror("Check your sequence", self.editor.status.cget("text"),
+                                 parent=self.editor.win)
+            return
         try:
             s = self._settings()
             self._preflight(s)
@@ -1162,6 +1333,8 @@ class MainWindow:
             self._save(self.store)
         except ValueError as exc:
             messagebox.showerror("Check your settings", str(exc), parent=self.root)
+            self._check_fields()
+            self._focus_problem()
             return
         except OSError as exc:
             messagebox.showerror("Could not save settings", str(exc), parent=self.root)
@@ -1209,7 +1382,8 @@ class MainWindow:
                 State.RUNNING: ("Running", c["accent"], "Pause"),
                 State.WAITING: ("Waiting", c["accent"], "Pause"),
                 State.PAUSED: (self._paused_text(data), c["warn"], "Resume"),
-                State.BLOCKED: (f"Waiting for {data.get('window', 'the window')}", c["warn"],
+                State.BLOCKED: ("Move the mouse to your target" if data.get("over_app") else
+                                f"Waiting for {data.get('window', 'the window')}", c["warn"],
                                 "Pause"),
             }.get(state, (None, None, None))
             if text:

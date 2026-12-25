@@ -4,7 +4,8 @@ Commands (start, stop, pause, resume) are safe to call from any thread.
 Progress comes back through the `emit(kind, run_id, data)` callback, which
 runs on the engine thread:
 
-    "state"      {"state": State} (BLOCKED also carries {"window": title})
+    "state"      {"state": State} (BLOCKED also carries {"window": title}
+                 or {"over_app": True})
     "countdown"  {"seconds": int}
     "progress"   RunStats.snapshot()
     "finished"   RunStats.snapshot() plus {"reason": str}
@@ -44,7 +45,7 @@ class State(str, Enum):
     WAITING = "waiting"
     RUNNING = "running"
     PAUSED = "paused"  # carries {"by_mouse": True, "resume_after_s": n} when the user took over
-    BLOCKED = "blocked"  # waiting for the target window to come to the front
+    BLOCKED = "blocked"  # waiting for the target window, or for the cursor to leave our own
 
 
 class _Stop(Exception):
@@ -75,6 +76,7 @@ class _Run:
         self.limit_at = None
         self.started: float | None = None
         self.last_press: float | None = None
+        self.blocked: dict = {}  # why the run is BLOCKED, repeated after a pause
 
 
 class Engine:
@@ -280,7 +282,8 @@ class Engine:
                     if run.scheduler:
                         run.scheduler.shift(gap)
                     if not self._stop_reason:
-                        self._set_state(run, resume_state)
+                        self._set_state(run, resume_state,
+                                        **(run.blocked if resume_state is State.BLOCKED else {}))
                     continue
                 remaining = until() - self._clock()
                 if remaining <= 0:
@@ -349,11 +352,18 @@ class Engine:
             raise _Stop("Stopped: cursor is outside the target window")
 
     def _before_press(self, run: _Run) -> None:
+        # Following the mouse must not click SteadyClick itself: right after Start is
+        # clicked, the cursor is still on the button that now says Stop.
+        if run.s.position == "Cursor" and not run.s.use_window and self._over_app():
+            self._block(run, {"over_app": True}, lambda: not self._over_app())
         if run.s.speed_guard and run.last_press is not None:
             gap = effective_min_interval_ms(run.s) / 1000.0
             self._hold(run, max(0.0, run.last_press + gap - self._clock()))
         self._hold(run, 0.0)
         run.last_press = self._clock()
+
+    def _over_app(self) -> bool:
+        return self._mouse.over_app(*self._mouse.position())
 
     def _check_failsafe(self, s: Settings) -> None:
         if not s.corner_failsafe:
@@ -392,21 +402,26 @@ class Engine:
         return x, y
 
     def _wait_for_window(self, run: _Run):
-        """Hold off until the target window is in front again. Counts as paused time."""
+        """Hold off until the target window is in front again."""
         s = run.s
+        self._block(run, {"window": s.window_title or s.window_exe},
+                    lambda: self._windows.in_front(self._find_window(s)))
+        return self._find_window(s)
+
+    def _block(self, run: _Run, why: dict, ready: Callable[[], bool]) -> None:
+        """Hold off until ready() is true. Counts as paused time."""
         blocked_at, paused_before = self._clock(), run.paused_s
-        self._set_state(run, State.BLOCKED, window=s.window_title or s.window_exe)
+        run.blocked = why
+        self._set_state(run, State.BLOCKED, **why)
         run.stats.break_chain()
         while True:
             check_at = self._clock() + WINDOW_POLL_S
             self._sleep(run, lambda: check_at, State.BLOCKED)
-            hwnd = self._find_window(s)
-            if self._windows.in_front(hwnd):
+            if ready():
                 break
         run.paused_s += self._clock() - blocked_at - (run.paused_s - paused_before)
         run.scheduler.deadline = self._clock()  # carry on from now, without catch-up clicks
         self._set_state(run, State.RUNNING)
-        return hwnd
 
     def _act(self, run: _Run, step: Step, point: tuple[int, int] | None, burst: int) -> None:
         s, held, stats = run.s, run.held, run.stats

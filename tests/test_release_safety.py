@@ -2,6 +2,7 @@ import threading
 import time
 
 from steadyclick.config import Settings, Step
+from steadyclick.engine import State
 from test_engine import EngineHarness, FakeMouse
 
 
@@ -86,3 +87,40 @@ class ReleaseSafetyTests(EngineHarness):
         self.windows.front = False
         self.assertIn("lost focus", self.wait_for("finished", timeout=1)["reason"])
         self.assertEqual(mouse.down, set())
+
+    def test_follow_mouse_waits_until_cursor_leaves_the_app(self):
+        mouse = FakeMouse(pos=(100, 100))
+        mouse.app_rect = (0, 0, 200, 200)
+        engine = self.make(mouse)
+        engine.start(Settings(repeat_count=3, corner_failsafe=False, time_limit_s=1))
+        self.wait_for("state", state=State.BLOCKED, over_app=True)
+        engine.pause()
+        self.wait_for("state", state=State.PAUSED)
+        engine.resume()
+        self.wait_for("state", state=State.BLOCKED, over_app=True)
+        time.sleep(1.1)  # waiting doesn't use up the time limit
+        self.assertEqual(mouse.presses(), [])
+        mouse.pos = (500, 500)
+        self.assertEqual(self.wait_for("finished")["reason"], "Done")
+        self.assertEqual([p[2] for p in mouse.presses()], [(500, 500)] * 3)
+
+    def test_burst_stops_clicking_when_cursor_returns_to_the_app(self):
+        mouse = FakeMouse(pos=(500, 500))
+        mouse.app_rect = (0, 0, 200, 200)
+        engine = self.make(mouse)
+        engine.start(Settings(burst_count=1000, burst_gap_ms=10, corner_failsafe=False))
+        time.sleep(0.1)
+        mouse.pos = (100, 100)
+        self.wait_for("state", state=State.BLOCKED, over_app=True)
+        engine.stop()
+        self.wait_for("finished")
+        self.assertTrue(mouse.presses())
+        self.assertTrue(all(p[2] == (500, 500) for p in mouse.presses()))
+
+    def test_fixed_spot_starts_with_the_cursor_on_the_app(self):
+        mouse = FakeMouse(pos=(100, 100))
+        mouse.app_rect = (0, 0, 200, 200)
+        engine = self.make(mouse)
+        engine.start(Settings(position="Fixed", x=500, y=500, repeat_count=2,
+                              corner_failsafe=False))
+        self.assertEqual(self.wait_for("finished")["clicks"], 2)

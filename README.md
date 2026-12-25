@@ -83,7 +83,7 @@ Open **Advanced**, choose **Sequence**, then **Edit sequence**. Add spots manual
 finishes. Clicks on SteadyClick windows are ignored; keyboard input is not recorded.
 
 Select a step to change its spot, button, click type or **Wait after** value.
-Click **Save step** to apply edits. Each step supplies its own timing; the base
+Edits save automatically. Each step supplies its own timing; the base
 Speed interval does not apply. Quick repeats become double/triple clicks, and
 long presses become holds.
 
@@ -99,6 +99,9 @@ move with that window. Cursor-following runs stop if the cursor leaves it, and
 covered or out-of-bounds spots stop the run instead of clicking another window.
 With **Wait until this window is active** enabled, loss of focus between actions
 waits for focus to return; loss of focus during a hold or burst stops the run.
+
+**Follow mouse** never clicks SteadyClick itself. If the cursor is on its window,
+the run waits until it leaves. Target-window runs use the rules above instead.
 
 **Pause when I move the mouse** applies to fixed spots and sequences. Set a
 resume delay, or leave it at zero to resume manually.

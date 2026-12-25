@@ -5,8 +5,59 @@ import tkinter as tk
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steadyclick import winapi
-from steadyclick.config import Settings, Store
+from steadyclick.config import Settings, Step, Store
 from steadyclick.ui.main import MainWindow
+
+
+def check_fields(app, root):
+    """Invalid values are explained in place, and unused ones don't block a run."""
+    app.vars["interval"].set("abc")
+    app._save_if_valid()
+    root.update()
+    label = app.error_labels[app.base_speed_row]
+    assert label.winfo_ismapped() and "number" in label.cget("text")
+    assert not app.scrollbar.winfo_ismapped(), "Basic needs scrolling with an error showing"
+    app.vars["interval"].set("5")
+    app._save_if_valid()
+    assert "cap" in label.cget("text")
+    app.vars["interval"].set("100")
+    app._save_if_valid()
+    root.update()
+    assert not label.winfo_ismapped()
+    app.vars["x"].set("bad")  # Follow mouse doesn't use X
+    assert app._settings().x == 0
+    app.vars["x"].set("0")
+    app.vars["time_limit_s"].set("bad")
+    app._focus_problem()
+    root.update()
+    assert app.vars["show_advanced"].get(), "Hidden invalid field wasn't revealed"
+    assert app.error_labels[app.time_row].winfo_ismapped()
+    app.vars["time_limit_s"].set("0")
+    app._select_tab(False)
+    root.update()
+
+
+def check_sequence_edits(app, root):
+    """Edits survive moving to another step; invalid ones keep the step selected."""
+    app.set_sequence([Step(1, 1), Step(2, 2)])
+    app.open_editor()
+    editor = app.editor
+    root.update()
+    editor.vars["x"].set("50")
+    editor.tree.selection_set("1")
+    root.update()
+    assert app.sequence[0].x == 50 and editor.vars["x"].get() == "2"
+    editor.vars["wait"].set("oops")
+    editor.tree.selection_set("0")
+    root.update()
+    assert editor.selected() == 1 and editor.vars["wait"].get() == "oops"
+    assert not editor.flush()
+    editor.vars["wait"].set("75")
+    editor.request_close()
+    root.update()
+    assert app.editor is None and app.sequence[1].delay_ms == 75
+    app.set_sequence([])
+    root.update()
 
 
 def main():
@@ -25,6 +76,9 @@ def main():
         assert app.basic_repeat_row.winfo_ismapped()
         assert not app.repeat_row.winfo_ismapped()
         assert app.body_canvas.bbox("all")[3] <= app.body_canvas.winfo_height(), "Basic needs scrolling"
+        assert not app.scrollbar.winfo_ismapped()
+        check_fields(app, root)
+        check_sequence_edits(app, root)
         assert not app.position_radios[2].winfo_ismapped()
         assert not app.type_radios[2].winfo_ismapped()
         assert not app.advanced_notice.winfo_ismapped()

@@ -51,10 +51,17 @@ def style_ttk(root: tk.Tk, c: dict, scale: float) -> None:
                   lightcolor=c["card"], darkcolor=c["card"], troughcolor=c["bg"],
                   arrowcolor=c["muted"], fieldbackground=c["field"])
     style.configure("TNotebook", background=c["bg"], bordercolor=c["border"], tabmargins=(0, 0, 0, 4))
-    style.configure("TNotebook.Tab", background=c["pale"], foreground=c["ink"],
-                    font=(FONT, 10), padding=(round(14 * scale), round(6 * scale)))
-    style.map("TNotebook.Tab", background=[("selected", c["card"])],
-              foreground=[("disabled", c["disabled"]), ("selected", c["accent"])])
+    style.configure("TNotebook.Tab", background=c["bg"], foreground=c["muted"],
+                    font=(FONT, 10), padding=(round(14 * scale), round(6 * scale)),
+                    bordercolor=c["border"], lightcolor=c["bg"], darkcolor=c["bg"])
+    # clam gives the selected tab less padding than the others, which makes it look
+    # unselected. Map every state so the current tab is the larger, filled one.
+    style.map("TNotebook.Tab",
+              background=[("selected", c["pale"]), ("active", c["card"])],
+              foreground=[("disabled", c["disabled"]), ("selected", c["accent"])],
+              font=[("selected", (FONT, 10, "bold"))],
+              lightcolor=[("selected", c["accent"])],
+              padding=[("selected", (round(16 * scale), round(8 * scale)))])
     style.configure("TCombobox", **common, padding=round(2 * scale))
     style.map("TCombobox",
               fieldbackground=[("readonly", c["field"]), ("disabled", c["bg"])],
@@ -139,6 +146,12 @@ class Kit:
         if on_change:
             widget.bind("<FocusOut>", lambda _e: on_change())
         return widget
+
+    def mark_entry(self, widget, bad: bool) -> None:
+        c = self.c
+        widget.config(highlightbackground=c["danger"] if bad else c["border"],
+                      highlightcolor=c["danger"] if bad else c["accent"],
+                      fg=c["danger"] if bad else c["ink"])
 
     def check(self, parent, text, variable, command=None, bg=None, color=None):
         bg = bg or self.c["card"]

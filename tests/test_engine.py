@@ -13,6 +13,13 @@ class FakeMouse:
         self.log = []
         self.down = set()
         self.fail_press = fail_press
+        self.app_rect = None  # where SteadyClick's own window is
+
+    def over_app(self, x, y):
+        if self.app_rect is None:
+            return False
+        left, top, right, bottom = self.app_rect
+        return left <= x < right and top <= y < bottom
 
     def press(self, button):
         if self.fail_press:
