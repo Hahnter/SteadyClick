@@ -86,6 +86,48 @@ def style_ttk(root: tk.Tk, c: dict, scale: float) -> None:
     style.map("Vertical.TScrollbar", background=[("active", c["pale"])])
 
 
+class Tooltip:
+    """A short explanation shown while the mouse rests on a widget."""
+
+    def __init__(self, kit, widget, text):
+        self.kit, self.widget, self.text = kit, widget, text
+        self.timer = self.win = None
+        widget.bind("<Enter>", self._wait, add="+")
+        for event in ("<Leave>", "<ButtonPress>", "<Destroy>"):
+            widget.bind(event, self.hide, add="+")
+
+    def _wait(self, _event=None):
+        self.hide()
+        self.timer = self.widget.after(500, self.show)
+
+    def show(self):
+        self.hide()
+        kit, c = self.kit, self.kit.c
+        win = self.win = tk.Toplevel(self.widget, bg=c["border"])
+        win.withdraw()
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        tk.Label(win, text=self.text, bg=c["card"], fg=c["ink"], font=(FONT, 9), justify="left",
+                 wraplength=kit.px(280), padx=kit.px(8), pady=kit.px(5)).pack(padx=1, pady=1)
+        win.update_idletasks()
+        x = self.widget.winfo_rootx()
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + kit.px(4)
+        left, _top, right, bottom = winapi.work_area(x, y)
+        x = max(left, min(x, right - win.winfo_reqwidth()))
+        if y + win.winfo_reqheight() > bottom:
+            y = self.widget.winfo_rooty() - win.winfo_reqheight() - kit.px(4)
+        win.geometry(f"+{x}+{y}")
+        win.deiconify()
+
+    def hide(self, _event=None):
+        if self.timer is not None:
+            self.widget.after_cancel(self.timer)
+            self.timer = None
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+
+
 class Kit:
     """Builds widgets in the current theme and scales pixel sizes for the display."""
 
@@ -126,10 +168,53 @@ class Kit:
         inner.pack(fill="x", padx=self.px(16), pady=self.px((8, 10)))
         heading = self.frame(inner)
         heading.pack(fill="x", pady=self.px((0, 6)))
-        self.label(heading, title, 11, bold=True).pack(side="left")
+        outer.title = self.label(heading, title, 11, bold=True)
+        outer.title.pack(side="left")
         if note:
             self.muted(heading, note).pack(side="right")
-        return outer, inner
+        content = self.frame(inner)
+        content.pack(fill="x")
+        outer.name, outer.heading, outer.content = title, heading, content
+        return outer, content
+
+    def make_collapsible(self, outer, on_toggle):
+        """Give a card a second heading: a button to open it and a one-line summary."""
+        outer.bar = self.frame(outer.heading.master)
+        outer.toggle = tk.Button(
+            outer.bar, command=lambda: on_toggle(outer), bg=self.c["card"], fg=self.c["ink"],
+            activebackground=self.c["card"], activeforeground=self.c["accent"], relief="flat",
+            bd=0, padx=0, pady=0, cursor="hand2", font=(FONT, 11, "bold"))
+        outer.toggle.pack(side="left")
+        outer.summary = self.muted(outer.bar)
+        outer.summary.config(cursor="hand2")
+        outer.summary.pack(side="right")
+        for widget in (outer.bar, outer.summary):
+            widget.bind("<Button-1>", lambda _e: on_toggle(outer))
+
+    def set_card(self, outer, collapsible: bool, opened: bool):
+        """Show a plain card, or a collapsible one that is open or closed."""
+        for widget in (outer.heading, outer.bar, outer.content):
+            widget.pack_forget()
+        gap = self.px((0, 6))
+        if collapsible:
+            outer.toggle.config(text=f"{'▾' if opened else '▸'}  {outer.name}")
+            outer.bar.pack(fill="x", pady=gap if opened else 0)
+        else:
+            outer.heading.pack(fill="x", pady=gap)
+        if opened or not collapsible:
+            outer.content.pack(fill="x")
+
+    def field_label(self, parent, text, tip=""):
+        """A row's label, at a fixed width so the fields after it line up."""
+        label = self.muted(parent, text)
+        label.config(width=12, anchor="w")
+        label.pack(side="left")
+        if tip:
+            self.tip(label, tip)
+        return label
+
+    def tip(self, widget, text):
+        Tooltip(self, widget, text)
 
     def row(self, parent, pady=(0, 0)):
         frame = self.frame(parent)

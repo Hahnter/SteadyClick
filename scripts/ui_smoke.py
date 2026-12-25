@@ -7,6 +7,58 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steadyclick import winapi
 from steadyclick.config import Settings, Step, Store
 from steadyclick.ui.main import MainWindow
+from steadyclick.ui.theme import Tooltip
+
+
+def open_sections(app, root):
+    for card in app.cards:
+        if card.name not in app.open_cards:
+            app._toggle_card(card)
+    root.update()
+
+
+def check_speed(app, root):
+    """Unit changes are exact, and presets set the speed."""
+    for unit in ("minutes", "seconds", "actions/sec", "ms"):
+        app.unit_box.set(unit)
+        app._unit_changed()
+        assert app._settings().interval_ms == 100, unit
+    app.unit_box.set("minutes")
+    app._unit_changed()
+    app.vars["interval"].set("5")
+    app._save_if_valid()
+    assert app.store.current().interval_ms == 300_000
+    assert "every 5 min" in app.run_summary.cget("text")
+    app.unit_box.set("ms")
+    app._unit_changed()
+    app.preset_buttons[2][0].invoke()
+    assert app.store.current().interval_ms == 50
+    app.preset_buttons[1][0].invoke()
+    assert app.vars["interval"].get() == "100"
+
+
+def check_tooltip(app, root):
+    tip = Tooltip(app.kit, app.start_btn, "Starts the run")
+    tip.show()
+    root.update()
+    assert tip.win.winfo_ismapped()
+    tip.hide()
+    assert tip.win is None
+
+
+def check_sections(app, root):
+    """Advanced sections open, close and summarise; invalid ones say so."""
+    app._select_tab(True)
+    root.update()
+    safety = next(card for card in app.cards if card.name == "Safety")
+    assert not safety.content.winfo_ismapped()
+    assert "Corners on" in safety.summary.cget("text")
+    app._toggle_card(safety)
+    root.update()
+    assert safety.content.winfo_ismapped() and not safety.summary.cget("text")
+    app._toggle_card(safety)
+    app._select_tab(False)
+    root.update()
 
 
 def check_fields(app, root):
@@ -77,6 +129,9 @@ def main():
         assert not app.repeat_row.winfo_ismapped()
         assert app.body_canvas.bbox("all")[3] <= app.body_canvas.winfo_height(), "Basic needs scrolling"
         assert not app.scrollbar.winfo_ismapped()
+        check_speed(app, root)
+        check_sections(app, root)
+        check_tooltip(app, root)
         check_fields(app, root)
         check_sequence_edits(app, root)
         assert not app.position_radios[2].winfo_ismapped()
@@ -96,7 +151,7 @@ def main():
         app.vars["position"].set("Cursor")
         app._position_changed()
         app._select_tab(not app.vars["show_advanced"].get())
-        root.update()
+        open_sections(app, root)
         assert app.trigger_row.winfo_ismapped()
         assert app.position_radios[2].winfo_ismapped()
         assert app.type_radios[2].winfo_ismapped()
@@ -138,6 +193,7 @@ def main():
         root.update()
         if "--screenshots" in sys.argv:
             from PIL import ImageGrab
+            app.open_cards = {"Speed", "Click"}
             destination = Path("dist")
             destination.mkdir(exist_ok=True)
             for advanced, name in ((False, "screenshot.png"), (True, "screenshot-advanced.png")):

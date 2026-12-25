@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A sentence above Start describes what the current setup will do.
+- Advanced is split into sections that open and close. Closed ones show a summary.
+- Speed presets, and intervals in seconds or minutes.
+- Profiles moved beside the title, with + New and a ••• menu.
+- Fields line up, the advanced notice fits one line, and labels have tooltips.
 - The selected tab now stands out; before, the other tab looked selected.
 - Follow mouse never clicks SteadyClick's own window. After you click Start, the
   run waits until the cursor leaves the window. Target-window runs are unchanged.
