@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+
+- Mini view: a small bar that stays on top with the status, Pause and Stop. Open it
+  from the main window, or have Settings switch to it whenever a run starts. It
+  moves off spots about to be clicked and doesn't take focus from other programs.
+- Sequence editor: undo and redo, drag to reorder, and keyboard shortcuts.
+- Steps can have names. Show all numbers every step on the screen.
+- Spot markers close when a run starts, so they can't receive the clicks.
+
 ## 2.3.0
 
 - A sentence above Start describes what the current setup will do.

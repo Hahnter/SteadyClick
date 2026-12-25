@@ -1,4 +1,4 @@
-SteadyClick 2.3.0 — Windows x64
+SteadyClick 2.4.0 — Windows x64
 
 1. Extract the ZIP into a folder you can write to.
 2. Open SteadyClick.exe. No Python installation is needed.
@@ -18,6 +18,8 @@ Click a section heading in Advanced to open it.
 If a line above the tabs names other options, those still affect clicking.
 Choose Review to see them, or Reset to return to simple playback.
 Reset keeps your saved sequence steps.
+Mini view shrinks the window to a small bar that stays on top. Choose Open to
+return. Settings can switch to it whenever a run starts.
 To start by holding a mouse button, open Advanced > Click and choose
 Left or Right beside Start on hold.
 Hold it outside SteadyClick for the chosen delay. Release it to stop.
