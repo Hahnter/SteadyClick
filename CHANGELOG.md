@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.5.0
+
+- Limits are now checkboxes, such as "Stop after 100 clicks". Zero no longer means
+  "unlimited". The start delay and resume delay work the same way.
+- New setting: Alert me when a run ends. It plays a sound, and shows a notification
+  if Minimize to tray is on.
+- Speed presets show their speed. Limits say what they count: clicks, double-clicks,
+  holds, bursts or loops.
+- Basic has a "Click several spots" link that opens the sequence editor.
+- Fixed spot asks you to pick a spot first, instead of clicking the corner of the screen.
+- Safety shows which options apply to all profiles and which to the current one.
+- Fixed: closing the window could lose the value you were typing.
+- Clearer, shorter wording throughout. The README is shorter too.
+
+Security:
+
+- Importing a profile asks first if it turns off the speed cap or starts on a mouse hold.
+- Windows libraries load only from the system folder, not from beside the EXE.
+- Damaged settings files and profiles can no longer crash the app or block saving.
+- Exporting a profile can't overwrite an unrelated .tmp file.
+- Build tools are updated and verified by hash. Releases are published by a separate
+  job that runs no project code.
+
 ## 2.4.0
 
 - Mini view: a small bar that stays on top with the status, Pause and Stop. Open it

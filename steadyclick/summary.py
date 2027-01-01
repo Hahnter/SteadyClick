@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from .config import GUARD_MIN_INTERVAL_MS, Settings, uses_range
+from .config import Settings, uses_range
 from .hotkeys import format_hotkey
-from .timing import ms_to_cps
 
 KINDS = {"single": "click", "double": "double-click", "triple": "triple-click"}
+UNITS = {**KINDS, "hold": "hold"}
 
 
 def number(value: float, places: int = 2) -> str:
@@ -18,6 +18,13 @@ def plural(count: int, noun: str) -> str:
     return f"{count:,} {noun}{'s' * (count != 1)}"
 
 
+def unit(s: Settings) -> str:
+    """What one repeat is called: a loop, a burst, or a kind of click."""
+    if s.position == "Sequence":
+        return "loop"
+    return "burst" if s.burst_count > 1 else UNITS[s.click_type]
+
+
 def duration(ms: float) -> str:
     if ms < 1000:
         return f"{number(ms)} ms"
@@ -27,8 +34,10 @@ def duration(ms: float) -> str:
 
 
 def action_text(s: Settings) -> str:
-    text = (f"Hold {s.button} for {duration(s.hold_ms)}" if s.click_type == "hold"
-            else f"{s.button} {KINDS[s.click_type]}")
+    if s.click_type == "hold":
+        text = f"Hold the {s.button.lower()} button for {duration(s.hold_ms)}"
+    else:
+        text = f"{s.button}{'-' if s.click_type == 'single' else ' '}{KINDS[s.click_type]}"
     return f"{text} ×{s.burst_count}" if s.burst_count > 1 else text
 
 
@@ -39,29 +48,36 @@ def timing_text(s: Settings) -> str:
     return f"{text} ±{duration(s.variance_ms)}" if s.randomize and s.variance_ms else text
 
 
+def needs_spot(s: Settings) -> bool:
+    """Fixed spot is chosen but 0, 0 (the screen's corner) was never changed."""
+    return s.position == "Fixed" and not s.use_window and (s.x, s.y) == (0, 0)
+
+
 def run_text(s: Settings) -> str:
     """One sentence saying what Start will do."""
     sequence = s.position == "Sequence"
     if sequence and not s.sequence:
-        return "This sequence has no steps yet. Open Advanced > Position to add some."
-    delay = f"After {duration(s.start_delay_s * 1000)}: " if s.start_delay_s else ""
+        return "This sequence has no steps yet. Add some in Advanced > Position."
     if sequence:
         what = f"play {plural(len(s.sequence), 'step')}"
-        what = what if delay else what.capitalize()
     else:
         where = "at the cursor" if s.position == "Cursor" else f"at {s.x}, {s.y}"
         what = f"{action_text(s)} {timing_text(s)} {where}"
     if s.use_window and (s.window_title or s.window_exe):
         title = s.window_title or s.window_exe
         what += f" in {title if len(title) <= 24 else title[:23] + '…'}"
+    if needs_spot(s):
+        return "Use Pick spot to choose where to click."
+    if s.start_delay_s:
+        what = f"after {duration(s.start_delay_s * 1000)}, {what[0].lower()}{what[1:]}"
     ends = []
     if s.repeat_count:
-        ends.append(plural(s.repeat_count, "loop" if sequence else "action"))
+        ends.append(plural(s.repeat_count, unit(s)))
     if s.time_limit_s:
         ends.append(duration(s.time_limit_s * 1000))
-    end = (f"for {' or '.join(ends)}" if ends
-           else f"until you press {format_hotkey(s.toggle_hotkey)}")
-    return f"{delay}{what}, {end}."
+    end = (f", stopping after {' or '.join(ends)}" if ends
+           else f" until you press {format_hotkey(s.toggle_hotkey)}")
+    return f"{what[0].upper()}{what[1:]}{end}."
 
 
 def section_texts(s: Settings) -> dict[str, str]:
@@ -70,21 +86,21 @@ def section_texts(s: Settings) -> dict[str, str]:
     click = "Set by each step" if sequence else action_text(s)
     if s.trigger_button != "Off":
         click += f", start on {s.trigger_button.lower()} hold"
-    position = {"Cursor": "Follow mouse", "Fixed": f"Fixed at {s.x}, {s.y}",
-                "Sequence": f"Sequence, {plural(len(s.sequence), 'step')}"}[s.position]
+    position = {"Cursor": "Follow mouse", "Fixed": "No spot chosen" if needs_spot(s) else f"Fixed spot at {s.x}, {s.y}",
+                "Sequence": f"Sequence of {plural(len(s.sequence), 'step')}"}[s.position]
     if s.use_window:
         position += ", in target window"
     limits = []
     if s.repeat_count:
-        limits.append(plural(s.repeat_count, "loop" if sequence else "action"))
+        limits.append(plural(s.repeat_count, unit(s)))
     if s.time_limit_s:
         limits.append(duration(s.time_limit_s * 1000))
     if s.start_delay_s:
         limits.append(f"{duration(s.start_delay_s * 1000)} delay")
-    cap = f"cap {ms_to_cps(GUARD_MIN_INTERVAL_MS):g}/sec" if s.speed_guard else "cap OFF"
-    safety = f"Corners {'on' if s.corner_failsafe else 'OFF'}, {cap}"
+    safety = (f"Corner stop {'on' if s.corner_failsafe else 'off'}, "
+              f"speed cap {'on' if s.speed_guard else 'off'}")
     if s.pause_on_move:
-        safety += ", pause on move"
+        safety += ", pause on movement"
     return {"Speed": "Set by each step" if sequence else timing_text(s).capitalize(),
             "Click": click, "Position": position,
             "Run limits": ", ".join(limits) or "None", "Safety": safety}

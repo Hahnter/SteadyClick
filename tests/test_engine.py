@@ -109,7 +109,7 @@ class LifecycleTests(EngineHarness):
                 engine = self.make()
                 engine.start(quick(click_type=click_type, repeat_count=4))
                 done = self.wait_for("finished")
-                self.assertEqual(done["reason"], "Done")
+                self.assertEqual(done["reason"], "Finished")
                 self.assertEqual((done["actions"], done["clicks"]), (4, 4 * per_action))
                 self.assertEqual(len(self.mouse.presses()), 4 * per_action)
 
@@ -271,7 +271,7 @@ class WindowTests(EngineHarness):
         engine = self.make()
         self.windows.open = False
         engine.start(self.window())
-        self.assertIn("not open", self.wait_for("finished")["reason"])
+        self.assertIn("isn't open", self.wait_for("finished")["reason"])
         self.assertEqual(self.mouse.presses(), [])
 
 

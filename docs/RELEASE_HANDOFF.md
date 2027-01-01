@@ -1,4 +1,19 @@
-# SteadyClick 2.4.0 handoff
+# SteadyClick 2.5.0 handoff
+
+## 2.5.0 clearer limits, alerts and security
+
+`repeat_count`, `time_limit_s`, `start_delay_s` and `resume_after_s` are still saved as
+zero when off, so settings files work in both directions. The checkboxes exist only in
+the window (`OPTIONAL` in `steadyclick/ui/main.py`).
+
+`requirements-build.txt` pins hashes for Python 3.14 on Windows x64. When changing a
+version, update its hash too. Pillow 13.0.0 has one open advisory, GHSA-rr9w-vmjp-9cg9,
+in ImageMath. The build uses only ImageGrab, and Pillow is not part of the app.
+
+`release.yml` now builds with read-only access and publishes from a second job. That
+split hasn't run yet, so watch the first release.
+`(0, 0)` counts as an unpicked fixed spot unless a target window is used.
+The source suite has 126 tests. Not tested by hand on Windows.
 
 ## 2.4.0 mini view and sequence editing
 

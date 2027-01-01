@@ -101,7 +101,7 @@ class ReleaseSafetyTests(EngineHarness):
         time.sleep(1.1)  # waiting doesn't use up the time limit
         self.assertEqual(mouse.presses(), [])
         mouse.pos = (500, 500)
-        self.assertEqual(self.wait_for("finished")["reason"], "Done")
+        self.assertEqual(self.wait_for("finished")["reason"], "Finished")
         self.assertEqual([p[2] for p in mouse.presses()], [(500, 500)] * 3)
 
     def test_burst_stops_clicking_when_cursor_returns_to_the_app(self):

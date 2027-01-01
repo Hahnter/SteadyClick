@@ -12,7 +12,7 @@ runs on the engine thread:
 
 A run repeats a plan. In Cursor and Fixed mode the plan is one click spaced
 by the Speed interval; in Sequence mode it's the list of steps, each with
-its own wait. "Stop after N times" counts trips through the plan.
+its own wait. The repeat limit counts trips through the plan.
 
 Every mouse button the engine presses is released on every exit path.
 """
@@ -37,6 +37,11 @@ MOVE_TOLERANCE_PX = 3  # cursor drift smaller than this isn't treated as the use
 # Windows honours short waits closely but can overshoot long ones by 10 ms or
 # more, so every wait is cut into slices no longer than this.
 WAIT_SLICE_S = 0.008
+# Why a run ended, as shown to the user.
+FINISHED, TIME_UP, STOPPED = "Finished", "Time limit reached", "Stopped"
+CORNER_STOP = "Stopped: the mouse reached a screen corner"
+RELEASE_STOP = "Stopped: you released the mouse button"
+USER_STOPS = (STOPPED, CORNER_STOP, RELEASE_STOP)  # the user already knows about these
 CLICKS = {"single": 1, "double": 2, "triple": 3, "hold": 1}
 
 
@@ -127,7 +132,7 @@ class Engine:
             self._thread.start()
         return run.id
 
-    def stop(self, reason: str = "Stopped") -> None:
+    def stop(self, reason: str = STOPPED) -> None:
         with self._cond:
             if self._stop_reason is None:
                 self._stop_reason = reason
@@ -170,7 +175,7 @@ class Engine:
 
     def _run(self, run: _Run) -> None:
         s, stats = run.s, run.stats
-        reason = "Done"
+        reason = FINISHED
         self._timer(True)
         try:
             plan = self._plan(s)
@@ -205,7 +210,7 @@ class Engine:
                     target = lambda: scheduler.deadline
                 self._sleep(run, target, State.RUNNING)
                 if limit_at and self._clock() >= limit_at():
-                    reason = "Time limit reached"
+                    reason = TIME_UP
                     break
                 self._check_failsafe(s)
                 if self._check_user_moved(run):
@@ -347,9 +352,9 @@ class Engine:
     def _check_target(self, run: _Run) -> None:
         hwnd = self._find_window(run.s)
         if run.s.focus_guard and not self._windows.in_front(hwnd):
-            raise _Stop("Stopped: target window lost focus during an action")
+            raise _Stop("Stopped: the target window lost focus")
         if not self._windows.contains(hwnd, *self._mouse.position()):
-            raise _Stop("Stopped: cursor is outside the target window")
+            raise _Stop("Stopped: the mouse is outside the target window")
 
     def _before_press(self, run: _Run) -> None:
         # Following the mouse must not click SteadyClick itself: right after Start is
@@ -373,13 +378,13 @@ class Engine:
             return  # the cursor is where we put it, not where the user moved it
         left, top, right, bottom = self._mouse.monitor(x, y)
         if x in (left, right - 1) and y in (top, bottom - 1):
-            self.stop("Stopped: mouse moved to a screen corner")
-            raise _Stop("Stopped: mouse moved to a screen corner")
+            self.stop(CORNER_STOP)
+            raise _Stop(CORNER_STOP)
 
     def _find_window(self, s: Settings):
         hwnd = self._windows.find(s.window_exe, s.window_cls, s.window_title)
         if not hwnd:
-            raise _Stop(f"Stopped: {s.window_title or s.window_exe} is not open")
+            raise _Stop(f"Stopped: {s.window_title or s.window_exe} isn't open")
         return hwnd
 
     def _resolve(self, run: _Run, step: Step) -> tuple[int, int] | None:

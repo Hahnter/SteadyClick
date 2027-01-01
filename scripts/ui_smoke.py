@@ -29,7 +29,7 @@ def open_sections(app, root):
 
 def check_speed(app, root):
     """Unit changes are exact, and presets set the speed."""
-    for unit in ("minutes", "seconds", "actions/sec", "ms"):
+    for unit in ("minutes", "seconds", "per second", "milliseconds"):
         app.unit_box.set(unit)
         app._unit_changed()
         assert app._settings().interval_ms == 100, unit
@@ -39,7 +39,7 @@ def check_speed(app, root):
     app._save_if_valid()
     assert app.store.current().interval_ms == 300_000
     assert "every 5 min" in app.run_summary.cget("text")
-    app.unit_box.set("ms")
+    app.unit_box.set("milliseconds")
     app._unit_changed()
     app.preset_buttons[2][0].invoke()
     assert app.store.current().interval_ms == 50
@@ -159,6 +159,7 @@ def check_mini_view(app, root):
         app.vars["position"].set("Fixed")
         app.vars["x"].set(str(corner[0]))
         app.vars["y"].set(str(corner[1]))
+        app.optional_on["repeat_count"].set(True)
         app.vars["repeat_count"].set("2")
         app._position_changed()
         mouse.presses.clear()
@@ -166,7 +167,7 @@ def check_mini_view(app, root):
         assert app.mini is not None and not app.mini.contains(*corner)
         pump(root, lambda: app.run_id is None, "finishing")
         assert mouse.presses == [corner] * 2
-        assert "Done" in app.mini.status.cget("text")
+        assert "Finished" in app.mini.status.cget("text")
         assert app.mini.count.cget("text") == "2 clicks"
         assert app.mini.start_btn.cget("text") == "Start"
         app.leave_mini()
@@ -175,8 +176,9 @@ def check_mini_view(app, root):
         assert app.engine.join(2)
         app.engine._mouse = real
         for name, value in (("position", "Cursor"), ("x", "0"), ("y", "0"),
-                            ("repeat_count", "0"), ("mini_view", False)):
+                            ("repeat_count", "100"), ("mini_view", False)):
             app.vars[name].set(value)
+        app.optional_on["repeat_count"].set(False)
         app._position_changed()
         root.attributes("-topmost", app.vars["always_on_top"].get())
         mouse.move(*before)
@@ -238,7 +240,7 @@ def check_sections(app, root):
     root.update()
     safety = next(card for card in app.cards if card.name == "Safety")
     assert not safety.content.winfo_ismapped()
-    assert "Corners on" in safety.summary.cget("text")
+    assert "Corner stop on" in safety.summary.cget("text")
     app._toggle_card(safety)
     root.update()
     assert safety.content.winfo_ismapped() and not safety.summary.cget("text")
@@ -266,13 +268,77 @@ def check_fields(app, root):
     assert app._settings().x == 0
     app.vars["x"].set("0")
     app.vars["time_limit_s"].set("bad")
+    assert app._settings().time_limit_s == 0  # its checkbox is off
+    app.optional_on["time_limit_s"].set(True)
+    app._optional_changed("time_limit_s")
     app._focus_problem()
     root.update()
     assert app.vars["show_advanced"].get(), "Hidden invalid field wasn't revealed"
     assert app.error_labels[app.time_row].winfo_ismapped()
-    app.vars["time_limit_s"].set("0")
+    app.vars["time_limit_s"].set("60")
+    app.optional_on["time_limit_s"].set(False)
+    app._optional_changed("time_limit_s")
     app._select_tab(False)
     root.update()
+
+
+def check_limits(app, root):
+    """A checkbox turns the limit on; its unit follows the click type."""
+    check, entry = app.optional_entries["repeat_count"][0]
+    assert str(entry.cget("state")) == "disabled" and app._settings().repeat_count == 0
+    check.invoke()
+    root.update()
+    assert str(entry.cget("state")) == "normal" and app.store.current().repeat_count == 100
+    assert app.repeat_units[0].cget("text") == "clicks"
+    app.type_radios[1].invoke()
+    assert app.repeat_units[0].cget("text") == "double-clicks"
+    assert "stopping after 100 double-clicks" in app.run_summary.cget("text")
+    app.vars["repeat_count"].set("0")
+    app._save_if_valid()
+    assert "at least 1" in app.error_labels[app.basic_repeat_row].cget("text")
+    app.vars["repeat_count"].set("100")
+    app.type_radios[0].invoke()
+    check.invoke()
+    assert app.store.current().repeat_count == 0
+
+
+def check_several_spots(app, root):
+    """Basic leads to the sequence editor, and a fixed spot must be picked first."""
+    app.vars["position"].set("Fixed")
+    app._position_changed()
+    assert "Pick spot" in app.run_summary.cget("text")
+    try:
+        app._preflight(app._settings())
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Started without a spot")
+    assert app.several_btn.winfo_ismapped()
+    app.several_btn.invoke()
+    root.update()
+    assert app.editor and app.vars["show_advanced"].get() and app.seq_row.winfo_ismapped()
+    assert not app.several_btn.winfo_ismapped()
+    app.editor.request_close()
+    app.vars["position"].set("Cursor")
+    app._position_changed()
+    app.open_cards.discard("Position")
+    app._select_tab(False)
+    root.update()
+
+
+def check_alert(app):
+    """Runs that end by themselves alert the user; ones the user stops don't."""
+    sounds, real = [], winapi.play_alert
+    winapi.play_alert = sounds.append
+    try:
+        for on, reason in ((False, "Finished"), (True, "Stopped"), (True, "Finished"),
+                           (True, "Error: blocked")):
+            app.vars["finish_alert"].set(on)
+            app._alert({"reason": reason})
+    finally:
+        winapi.play_alert = real
+        app.vars["finish_alert"].set(False)
+    assert sounds == [True, False], sounds
 
 
 def check_sequence_edits(app, root):
@@ -322,6 +388,9 @@ def main():
         check_mini_view(app, root)
         check_sequence_tools(app, root)
         check_fields(app, root)
+        check_limits(app, root)
+        check_alert(app)
+        check_several_spots(app, root)
         check_sequence_edits(app, root)
         assert not app.position_radios[2].winfo_ismapped()
         assert not app.type_radios[2].winfo_ismapped()
@@ -395,11 +464,14 @@ def main():
                 work = winapi.work_area(left, top)
                 assert top + root.winfo_height() <= work[3], "Window overlaps the taskbar"
                 ImageGrab.grab(bbox=(left, top, left + root.winfo_width(), top + root.winfo_height())).save(destination / name)
+        app.vars["interval"].set("250")  # typed, but the field never loses focus
         assert not failures, failures
-        print("Real Tk UI checks passed; no mouse input generated.")
     finally:
         app.close()
+    return app
 
 
 if __name__ == "__main__":
-    main()
+    closed = main()
+    assert closed.store.current().interval_ms == 250, "Closing lost an unsaved edit"
+    print("Real Tk UI checks passed; no mouse input generated.")
