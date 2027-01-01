@@ -106,6 +106,7 @@ gh attestation verify SteadyClick-2.5.0-windows-x64.zip --repo Hahnter/SteadyCli
 
 - [What's new](CHANGELOG.md)
 - [Run from source, build and test](docs/BUILDING.md)
+- [Code signing policy](docs/CODE_SIGNING.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 SteadyClick is free under the [MIT License](LICENSE).

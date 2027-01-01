@@ -20,8 +20,8 @@ Security:
 - Windows libraries load only from the system folder, not from beside the EXE.
 - Damaged settings files and profiles can no longer crash the app or block saving.
 - Exporting a profile can't overwrite an unrelated .tmp file.
-- Build tools are updated and verified by hash. Releases are published by a separate
-  job that runs no project code.
+- Build tools are updated and verified by hash. Pillow is no longer needed.
+- Releases are published by a separate job that runs no project code.
 
 ## 2.4.0
 

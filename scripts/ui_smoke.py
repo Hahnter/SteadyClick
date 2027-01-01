@@ -450,7 +450,7 @@ def main():
         app._select_tab(not app.vars["show_advanced"].get())
         root.update()
         if "--screenshots" in sys.argv:
-            from PIL import ImageGrab
+            from scripts.screenshot import save_screenshot
             app.open_cards = {"Speed", "Click"}
             app._status("●  Ready", "accent")
             app.count_label.config(text="0 clicks")
@@ -463,7 +463,7 @@ def main():
                 left, top = root.winfo_rootx(), root.winfo_rooty()
                 work = winapi.work_area(left, top)
                 assert top + root.winfo_height() <= work[3], "Window overlaps the taskbar"
-                ImageGrab.grab(bbox=(left, top, left + root.winfo_width(), top + root.winfo_height())).save(destination / name)
+                save_screenshot(destination / name, left, top, root.winfo_width(), root.winfo_height())
         app.vars["interval"].set("250")  # typed, but the field never loses focus
         assert not failures, failures
     finally:
