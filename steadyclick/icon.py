@@ -49,13 +49,22 @@ def pixels(size: int) -> list[list[tuple[int, int, int, int]]]:
 
 
 def png(size: int) -> bytes:
-    raw = b"".join(b"\0" + bytes(v for p in row for v in p) for row in pixels(size))
+    return encode_png(size, size, bytes(v for row in pixels(size) for p in row for v in p),
+                      alpha=True)
+
+
+def encode_png(width: int, height: int, data: bytes, alpha: bool = False) -> bytes:
+    """Encode RGB (or RGBA) bytes, top row first."""
+    stride = width * (4 if alpha else 3)
+    if len(data) != stride * height:
+        raise ValueError("The pixel data doesn't match the image size.")
+    raw = b"".join(b"\0" + data[y * stride:(y + 1) * stride] for y in range(height))
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return (struct.pack(">I", len(data)) + kind + data
                 + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
 
-    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, 8, 6 if alpha else 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 

@@ -1,12 +1,14 @@
 import json
 import math
+import os
 from pathlib import Path
 import tempfile
 import unittest
 
 from steadyclick import config
 from steadyclick.config import (Settings, Step, Store, export_profile, from_dict, import_profile,
-                                load_store, save_store, store_from_dict, validate)
+                                import_warnings, load_store, read_json, save_store,
+                                store_from_dict, validate, without_warnings, write_json)
 
 
 class ValidationTests(unittest.TestCase):
@@ -152,6 +154,54 @@ class StoreTests(unittest.TestCase):
             path.write_bytes(b" " * (config.MAX_FILE_BYTES + 1))
             self.assertEqual(load_store(path).current(), Settings())
             self.assertEqual(load_store(Path(folder) / "missing.json").current(), Settings())
+
+
+class UntrustedFileTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_huge_numbers_fall_back(self):
+        raw = json.loads('{"schema": 3, "interval_ms": 1' + "0" * 400 + ', "x": 1' + "0" * 400 + "}")
+        self.assertEqual(from_dict(raw), Settings())
+
+    def test_hostile_files_never_crash_loading(self):
+        path = self.folder / "settings.json"
+        for data in (b"\xff\xfe", b"[" * 100_000, b"1" * 5000, b'{"schema": 3, "profiles": [1]}',
+                     b'{"schema": 3, "profiles": {"A": {}}, "active": []}',
+                     b" " * (config.MAX_FILE_BYTES + 1)):
+            path.write_bytes(data)
+            with self.subTest(data=data[:40]):
+                self.assertIsInstance(load_store(path), Store)
+
+    def test_size_limit(self):
+        path = self.folder / "big.json"
+        path.write_bytes(b" " * (config.MAX_FILE_BYTES + 1))
+        with self.assertRaisesRegex(ValueError, "too large"):
+            read_json(path)
+
+    def test_malformed_window_title_can_still_be_saved(self):
+        path = self.folder / "settings.json"
+        store = Store(profiles={"A": Settings(window_title="bad \ud800 title")}, active="A")
+        save_store(store, path)
+        self.assertEqual(load_store(path).profiles["A"].window_title, "bad \ud800 title")
+
+    def test_saving_leaves_other_files_alone(self):
+        other = self.folder / "profile.tmp"
+        other.write_text("mine")
+        write_json(self.folder / "profile.json", {"name": "Été"})
+        self.assertEqual(read_json(self.folder / "profile.json"), {"name": "Été"})
+        self.assertEqual(other.read_text(), "mine")
+        with self.assertRaises(TypeError):
+            write_json(self.folder / "profile.json", object())
+        self.assertEqual(sorted(os.listdir(self.folder)), ["profile.json", "profile.tmp"])
+
+    def test_risky_imports_are_named_and_can_be_declined(self):
+        self.assertEqual(import_warnings(Settings()), [])
+        risky = Settings(speed_guard=False, trigger_button="Left", x=5)
+        self.assertEqual(len(import_warnings(risky)), 2)
+        self.assertEqual(without_warnings(risky), Settings(x=5))
 
 
 if __name__ == "__main__":

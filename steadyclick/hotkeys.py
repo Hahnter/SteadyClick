@@ -28,14 +28,14 @@ def parse_hotkey(text: str) -> tuple[frozenset[str], str]:
     """Split "ctrl+shift+a" into ({"ctrl", "shift"}, "a"). Raises ValueError."""
     parts = [p.strip().lower() for p in text.split("+")]
     if not parts or any(not p for p in parts):
-        raise ValueError(f"'{text}' is not a valid hotkey.")
+        raise ValueError(f"{text} isn't a valid hotkey.")
     *mods, key = [normalize(p) for p in parts]
     if key in MODIFIERS:
         raise ValueError("A hotkey needs a key besides Ctrl, Shift, Alt or Win.")
     if key == RESERVED:
-        raise ValueError("Esc is reserved for the emergency stop.")
+        raise ValueError("Esc is reserved for stopping.")
     if any(m not in MODIFIERS for m in mods) or len(set(mods)) != len(mods):
-        raise ValueError(f"'{text}' is not a valid hotkey.")
+        raise ValueError(f"{text} isn't a valid hotkey.")
     return frozenset(mods), key
 
 

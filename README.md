@@ -1,204 +1,112 @@
 # SteadyClick
 
-A Windows auto clicker. Choose a speed and a spot, then press F6.
+A simple auto clicker for Windows. Choose a speed and a spot, then press F6.
+
+![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.5.0/screenshot.png)
 
 ## Download
 
-Get the **Windows x64 ZIP** from the [latest release](https://github.com/Hahnter/SteadyClick/releases/latest).
-Extract it, then open `SteadyClick.exe`. No installation or Python setup needed.
-The release includes instructions, licenses and SHA-256 checksums.
+1. Get the **Windows x64 ZIP** from the [latest release](https://github.com/Hahnter/SteadyClick/releases/latest).
+2. Extract it and open `SteadyClick.exe`. There's nothing to install.
 
-Supports Windows 10 and 11 on x64 PCs. The EXE is not Authenticode-signed,
-so Windows or antivirus tools may warn. Build provenance can verify where
-it came from; it does not remove those warnings.
+Works on 64-bit (x64) Windows 10 and 11. The EXE isn't code-signed, so Windows
+may show a warning. You can [check your download](#check-your-download) first.
 
 ## Quick start
 
-1. Set **Speed** and choose a mouse button and click type.
-2. Choose **Follow mouse** or **Fixed spot**. Set **Stop after**, or leave it at zero to keep clicking.
-3. Press **F6** to start or stop. **F7** pauses or resumes. **Esc** always stops.
+1. Choose a **Speed**.
+2. Choose **Follow mouse** to click wherever the mouse is, or **Fixed spot** and then
+   **Pick spot** to click one place.
+3. Press **F6** to start and **F6** again to stop.
 
-For a fixed spot, click **Pick spot**, then click the destination. Esc cancels.
-**Show spot** marks the saved position for three seconds.
+| Key | What it does |
+| --- | --- |
+| **F6** | Start or stop |
+| **F7** | Pause or resume |
+| **Esc** | Stop, always |
 
-A sentence above **Start** says what the current setup will do.
+To stop automatically, check **Stop after** and enter a number. The sentence above
+**Start** always says what will happen.
 
-The app opens on **Basic**: speed, mouse button, single/double click, position
-and repeat count. **Advanced** adds sequences, triple clicks, timed holds,
-random timing, bursts, start delay, time limits, window targeting and safety.
-**Settings** contains hotkeys, theme, tray and always-on-top preferences.
-Advanced groups its controls into sections. Click a heading to open one; closed
-sections show a short summary. Rest the mouse on a label for an explanation.
-Profiles and run buttons stay visible across both tabs. Run settings lock while clicking.
+## Do more
 
-Changing tabs keeps your setup. When hidden options affect playback, Basic
-names them above the tabs. **Review** opens Advanced;
-**Reset** returns to simple playback without deleting saved
-sequence steps or changing your speed, button, spot or repeat count. Safety
-protections return to their defaults. Existing profiles are preserved.
+**Click several spots.** Choose **Click several spots** under Position. Add each spot
+with **Add step**, or choose **Record** and click through them yourself. Press Esc to
+finish recording. Each step has its own click type and wait. Drag steps to reorder them.
 
-![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.4.0/screenshot.png)
+**Save setups.** Choose **+ New** to make a profile. Each profile saves its own setup.
+The **•••** menu can rename, copy, share or delete it.
 
-## Mini view
+**Use less space.** **Mini view** shrinks the window to a small bar that stays on top.
 
-**Mini view** swaps the window for a small bar with the status, **Pause** and
-**Stop**. It stays on top, doesn't take focus from other programs, and can be
-dragged anywhere. **Open** returns to the full window. To use it automatically,
-turn on **Switch to the mini view while running** in Settings.
+**Get an alert.** In **Settings**, turn on **Alert me when a run ends**. You can also
+change the hotkeys and theme there.
 
-It moves away from fixed spots and sequence steps that are about to be clicked. In
-Follow mouse, it replaces the window once the first click lands elsewhere.
+## Advanced
 
-## Click options
+The **Advanced** tab has everything else. Click a heading to open it.
 
-- Left, right, middle, Back (X1) or Forward (X2).
-- Single, double or triple clicks, or a timed button hold.
-- Speed in milliseconds, seconds, minutes or actions per second, with presets.
-- Random timing: vary the interval or choose a wait between two values.
-- Fixed spots, cursor following or a sequence of steps.
-- Profiles (**+ New** and the **•••** menu) with import, export, duplicate and reset.
-- Burst actions, position variation and cursor return.
-- Start delay, action/loop limit and active-time limit. Zero means no delay or no limit.
-- Configurable hotkeys, including combinations such as Ctrl+F6.
-- Mouse-hold activation, window targeting and optional pause on mouse movement.
+![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.5.0/screenshot-advanced.png)
 
-Speed schedules **actions**, not individual clicks. A double click adds two to
-the click counter; one burst is still one scheduled action. **Stop after** counts
-actions, or complete loops in Sequence mode. The safety cap limits individual
-button presses to 100 per second, including bursts. Long actions can reduce the
-achievable action rate.
+| Option | What it does |
+| --- | --- |
+| **Randomize** | Varies the wait between clicks |
+| **Triple**, **Hold** | Clicks three times, or holds the button down |
+| **Burst** | Clicks several times in a row |
+| **Start on hold** | Starts while you hold a mouse button and stops when you let go |
+| **Variation** | Clicks at random near the spot |
+| **Target window** | Clicks only inside one program's window |
+| **Run limits** | Stops after a number of clicks or seconds, or waits before starting |
+| **Safety** | Screen-corner stop, speed cap and pausing when you move the mouse |
 
-**Show details** displays measured actions/sec, average interval, timing variation
-and time remaining. Sequence mode shows its loop and step instead.
+Basic tells you if an advanced option is on. **Reset** turns those options off and
+restores the safety defaults. Your saved steps are kept.
 
-![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.4.0/screenshot-advanced.png)
+## Good to know
 
-## Start on hold
+- To stop quickly, press **Esc** or push the mouse into a corner of the screen.
+- SteadyClick never clicks its own window with **Follow mouse**. Clicking starts when
+  the mouse leaves it.
+- A double-click or a burst counts as one toward the speed and the limit. For a
+  sequence, the limit counts full loops.
+- The time limit doesn't count the start delay, pauses or time spent waiting for a window.
+- With a target window, the run stops if the mouse leaves the window or something
+  covers the spot.
+- If clicks don't work in a program that runs as administrator, run SteadyClick as
+  administrator too.
+- Some games and services don't allow auto clickers.
 
-Open **Advanced**. Under **Click**, set **Start on hold** to **Left** or
-**Right** and choose a delay (500 ms by default). Hold that physical button
-outside SteadyClick to start. Release it to stop, including during a start delay
-or pause. The separate **Start delay** applies after the hold delay.
+## Settings and privacy
 
-The trigger button can differ from the generated click button. Sequences use
-each step's click settings. Each profile remembers its trigger and delay;
-existing profiles start with this option Off.
+SteadyClick never connects to the internet and collects no usage data. To detect
+hotkeys, it checks each key you press and then forgets it. Keys are never saved or sent.
 
-Short presses and injected clicks do not activate it. Esc, Stop and run limits
-require a release and fresh press before another run. Holding does not start
-clicking while editing a sequence, recording, picking a spot or editing hotkeys.
-Manual Start and hotkey runs work independently.
+Settings are saved in `%APPDATA%\SteadyClick\settings.json`. To keep them beside the EXE
+instead, create an empty file named `SteadyClick.portable` in the same folder.
 
-## Sequences
+Shared profiles leave out window titles. If a profile you import turns off the speed
+cap or starts on a mouse hold, SteadyClick asks first.
 
-Open **Advanced**, choose **Sequence**, then **Edit sequence**. Add spots manually or click
-**Record** to capture mouse clicks and their timing. Esc or **Stop recording**
-finishes. Clicks on SteadyClick windows are ignored; keyboard input is not recorded.
-
-Select a step to change its spot, button, click type or **Wait after** value.
-Edits save automatically. A **Name** is optional. Each step supplies its own timing; the base
-Speed interval does not apply. Quick repeats become double/triple clicks, and
-long presses become holds.
-
-Drag steps to reorder them. **Show all** numbers every step on the screen for a few
-seconds. Shortcuts: Ctrl+Z undo, Ctrl+Y redo, Delete remove, Ctrl+D duplicate and
-Alt+Up/Down move. Undo lasts until the editor closes.
-
-## Safety
-
-**Esc** always stops. Screen-corner stopping is on by default, including during
-long holds and bursts. Buttons pressed by the engine are released when a run ends.
-Pause takes effect after the current action; Stop and time limits interrupt it.
-Active-time limits exclude start delay, pauses and waits for the target window.
-
-**Target window** confines clicks to its visible client area. Saved positions
-move with that window. Cursor-following runs stop if the cursor leaves it, and
-covered or out-of-bounds spots stop the run instead of clicking another window.
-With **Wait until this window is active** enabled, loss of focus between actions
-waits for focus to return; loss of focus during a hold or burst stops the run.
-
-**Follow mouse** never clicks SteadyClick itself. If the cursor is on its window,
-the run waits until it leaves. Target-window runs use the rules above instead.
-
-**Pause when I move the mouse** applies to fixed spots and sequences. Set a
-resume delay, or leave it at zero to resume manually.
-
-Programs running as administrator may require SteadyClick to run at the same
-level. Only one copy can run at a time. Some games and services prohibit automation.
-
-## Settings
-
-Settings and profiles live in `%APPDATA%\SteadyClick\settings.json`.
-For portable settings, create an empty `SteadyClick.portable` file beside the EXE.
-Settings then stay in that folder, which must be writable.
-
-Version 1 settings become a Default profile. Old coordinates on scaled displays
-are converted to screen pixels; check them with **Show spot**.
-
-## Privacy
-
-SteadyClick makes no network requests or telemetry reports. It saves settings
-and any profiles you export. Exported profiles omit window titles.
-
-Global hotkeys watch key presses system-wide, match them against configured
-shortcuts, then discard them. Keys are not stored, logged or sent anywhere.
-The mouse recorder listens only while recording. The hold listener ignores
-software-injected events. Packaged Python extracts runtime files to a temporary
-folder while the EXE runs.
-
-## Verify a download
+## Check your download
 
 Compare the hash with `SHA256SUMS.txt` from the same release:
 
 ```powershell
-Get-FileHash .\SteadyClick.exe -Algorithm SHA256
-Get-FileHash .\SteadyClick-2.4.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SteadyClick-2.5.0-windows-x64.zip -Algorithm SHA256
 ```
 
-With [GitHub CLI](https://cli.github.com/), verify build provenance:
+Or use [GitHub CLI](https://cli.github.com/) to confirm that GitHub built it from this
+repository:
 
 ```powershell
-gh attestation verify SteadyClick.exe --repo Hahnter/SteadyClick
-gh attestation verify SteadyClick-2.4.0-windows-x64.zip --repo Hahnter/SteadyClick
+gh attestation verify SteadyClick-2.5.0-windows-x64.zip --repo Hahnter/SteadyClick
 ```
 
-## Run from source
+## More
 
-Requires Windows and Python 3.10 or newer. Tray minimization requires Tk 9,
-which is included in the release build's Python 3.14 runtime.
+- [What's new](CHANGELOG.md)
+- [Run from source, build and test](docs/BUILDING.md)
+- [Code signing policy](docs/CODE_SIGNING.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python run.py
-```
-
-## Build and test
-
-For the release dependency set, use Python 3.14 on Windows x64:
-
-```powershell
-.\.venv\Scripts\python -m pip install -r requirements-build.txt
-.\.venv\Scripts\python -m unittest discover -s tests -v
-.\.venv\Scripts\python scripts/check_version.py v2.4.0
-.\.venv\Scripts\python scripts/ui_smoke.py
-.\.venv\Scripts\python -m PyInstaller --noconfirm SteadyClick.spec
-.\.venv\Scripts\python scripts/exe_smoke.py dist/SteadyClick.exe
-.\.venv\Scripts\python scripts/package_release.py
-```
-
-The ZIP and executable are written to `dist`. Dependency pins do not guarantee
-byte-for-byte identical builds.
-
-Releases build from version tags, or from a version-metadata change pushed to
-main. Main releases create the matching tag only after tests, GUI checks and
-packaged-app launch checks pass. GitHub Actions publishes checksums and build
-provenance for both the EXE and ZIP.
-
-See [CHANGELOG.md](CHANGELOG.md) for release changes and
-[docs/RELEASE_HANDOFF.md](docs/RELEASE_HANDOFF.md) for review and validation notes.
-
-## License
-
-[MIT](LICENSE). Bundled dependencies have their own licenses; see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+SteadyClick is free under the [MIT License](LICENSE).

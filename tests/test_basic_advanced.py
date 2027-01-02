@@ -13,7 +13,7 @@ class BasicAdvancedTests(unittest.TestCase):
                      click_type="triple", randomize=True, trigger_button="Right",
                      use_window=True, speed_guard=False)
         options = active_advanced_options(s)
-        for name in ("sequence", "random timing", "mouse-hold start", "target window", "speed cap off"):
+        for name in ("sequence", "random timing", "start on hold", "target window", "speed cap off"):
             self.assertIn(name, options)
         self.assertNotIn("bursts", options)
         self.assertNotIn("triple clicks", options)

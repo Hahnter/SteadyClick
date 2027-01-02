@@ -1,4 +1,23 @@
-# SteadyClick 2.4.0 handoff
+# SteadyClick 2.5.0 handoff
+
+## 2.5.0 clearer limits, alerts and security
+
+`repeat_count`, `time_limit_s`, `start_delay_s` and `resume_after_s` are still saved as
+zero when off, so settings files work in both directions. The checkboxes exist only in
+the window (`OPTIONAL` in `steadyclick/ui/main.py`).
+
+`requirements-build.txt` pins hashes for Python 3.14 on Windows x64. When changing a
+version, update its hash too. `scripts/screenshot.py` takes the release screenshots
+with Windows calls, so Pillow is gone.
+
+`release.yml` now builds with read-only access and publishes from a second job. That
+split hasn't run yet, so watch the first release.
+`(0, 0)` counts as an unpicked fixed spot unless a target window is used.
+The source suite has 128 tests. Not tested by hand on Windows.
+
+Import both files in `.github/rulesets` under Settings > Rules > Rulesets. They make
+`main` accept only pull requests that pass the Windows checks, and stop `v*` tags from
+being moved or deleted. GitHub doesn't apply these files by itself.
 
 ## 2.4.0 mini view and sequence editing
 
@@ -76,8 +95,8 @@ and administrator-level target programs.
 ## Release procedure
 
 1. Update package version, Windows metadata, quick start, changelog and README links.
-2. Validate on a release/* branch with the Tests workflow.
-3. Push the validated commit to main. Changing version_info.txt triggers Release.
+2. Open a pull request to main and wait for the Tests workflow to pass.
+3. Merge the pull request. Changing version_info.txt triggers Release.
 4. Release creates the matching tag only after all checks and packaging pass.
 5. Confirm hashes, assets and provenance on the published release page.
 

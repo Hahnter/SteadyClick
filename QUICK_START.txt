@@ -1,39 +1,39 @@
-SteadyClick 2.4.0 — Windows x64
+SteadyClick 2.5.0 — Windows x64
 
 1. Extract the ZIP into a folder you can write to.
 2. Open SteadyClick.exe. No Python installation is needed.
-3. Set Speed and Click. Choose Follow mouse or pick a Fixed spot.
+3. Set Speed and Click. Choose Follow mouse, or Fixed spot and then Pick spot.
+   To limit the run, check Stop after and enter a number.
 4. Press F6 to start or stop. F7 pauses or resumes. Esc always stops.
 
 A sentence above Start says what the current setup will do. With Follow mouse,
 clicking begins once the cursor leaves the SteadyClick window.
 
-Speed sets the wait between actions, or actions per second. A double click produces two clicks per action.
-Stop after counts actions, or full loops when using a sequence.
+A double-click or burst counts once toward the speed and the limit. For a
+sequence, the limit counts full loops.
 
-The app opens on Basic: speed, button, single/double click, position and count.
-Advanced contains sequences, random timing, bursts, delays and safety controls.
-Settings contains appearance, tray preferences and hotkeys.
+The app opens on Basic: speed, button, single or double click, limit and position.
+Advanced has sequences, random timing, bursts, delays and safety options.
+Settings has hotkeys, alerts, theme, tray and mini view options.
 Click a section heading in Advanced to open it.
-If a line above the tabs names other options, those still affect clicking.
-Choose Review to see them, or Reset to return to simple playback.
-Reset keeps your saved sequence steps.
+If a line above the tabs names other options, they affect the run.
+Choose Review to see them, or Reset to turn them off. Reset keeps saved steps.
 Mini view shrinks the window to a small bar that stays on top. Choose Open to
 return. Settings can switch to it whenever a run starts.
 To start by holding a mouse button, open Advanced > Click and choose
 Left or Right beside Start on hold.
 Hold it outside SteadyClick for the chosen delay. Release it to stop.
 
-Target window confines clicks to that window's visible client area. Moving
-outside it stops the run. If it loses focus between actions, clicking waits;
-if it loses focus during a hold or burst, the run stops and releases the button.
+Target window keeps clicks inside one program's window. Moving the mouse outside
+it stops the run. If the window loses focus between clicks, clicking waits. If it
+loses focus during a hold or burst, the run stops and releases the button.
 
 Settings are saved in %APPDATA%\SteadyClick\settings.json.
 For portable settings, create an empty SteadyClick.portable file next to the EXE.
 
-Windows may warn because the EXE is not Authenticode-signed. Build provenance
-is separate from Windows code signing. Check the SHA256SUMS.txt file with
-PowerShell: Get-FileHash .\SteadyClick.exe -Algorithm SHA256
-With GitHub CLI: gh attestation verify SteadyClick.exe --repo Hahnter/SteadyClick
+Windows may show a warning because the EXE is not Authenticode-signed.
+To check your download, compare its hash with SHA256SUMS.txt in PowerShell:
+Get-FileHash .\SteadyClick.exe -Algorithm SHA256
+Or use GitHub CLI: gh attestation verify SteadyClick.exe --repo Hahnter/SteadyClick
 
 Source, changelog and help: https://github.com/Hahnter/SteadyClick

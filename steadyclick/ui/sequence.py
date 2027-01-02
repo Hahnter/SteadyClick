@@ -91,7 +91,7 @@ class SequenceEditor:
                     (("undo", "Undo", self.undo, "Ctrl+Z"), ("redo", "Redo", self.redo, "Ctrl+Y")),
                     (("show", "Show spot", self.show, ""),),
                     (("all", "Show all", self.show_all,
-                      "Number every step on the screen for a few seconds"),),
+                      "Number every step on screen for a few seconds"),),
                     (("clear", "Clear all", self.clear, ""),)):
             line = kit.frame(side)
             line.pack(fill="x", pady=kit.px((0, 6)))
@@ -297,7 +297,7 @@ class SequenceEditor:
             values = {k: int(v.get().strip().replace(",", "")) for k, v in self.vars.items()
                       if k != "name"}
         except ValueError:
-            self.say("Enter whole numbers for X, Y, hold and wait.", error=True)
+            self.say("Enter whole numbers for the position, hold and wait.", error=True)
             return False
         names = {v: k for k, v in BUTTON_NAMES.items()}
         types = {v: k for k, v in TYPE_NAMES.items()}
@@ -344,7 +344,7 @@ class SequenceEditor:
             self.commit(steps, at)
             self.say(f"Added step {at + 1}.")
 
-        self.host.pick_point("Click the spot for the new step.  Esc cancels.", picked,
+        self.host.pick_point("Click the spot for the new step. Esc cancels.", picked,
                              extra_hide=[self.win])
 
     def pick_for_selected(self) -> None:
@@ -359,7 +359,7 @@ class SequenceEditor:
             steps[index] = replace(steps[index], x=point[0], y=point[1])
             self.commit(steps, index)
 
-        self.host.pick_point("Click the new spot for this step.  Esc cancels.", picked,
+        self.host.pick_point("Click the new spot for this step. Esc cancels.", picked,
                              extra_hide=[self.win])
 
     def duplicate(self) -> None:
@@ -465,7 +465,7 @@ class SequenceEditor:
 
         self.recorder = Recorder(ignore, to_local)
         self.recorder.start()
-        self.say("Recording. Click anywhere to add steps. Esc or Stop recording finishes.")
+        self.say("Recording. Click anywhere to add steps. Press Esc to finish.")
         self._update_buttons()
 
     def stop_recording(self) -> None:
@@ -486,7 +486,7 @@ class SequenceEditor:
 
     def request_close(self) -> None:
         if self.flush() or self.host.confirm(
-                f"Step {self.loaded + 1} has a value that isn't valid. Close without saving it?",
+                f"Step {self.loaded + 1} has an invalid value. Close without saving it?",
                 parent=self.win):
             self.close()
 

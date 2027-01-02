@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 
 from .hotkeys import parse_hotkey
 
@@ -91,11 +92,12 @@ class Settings:
     theme: str = "system"
     tray: bool = False
     mini_view: bool = False  # shrink to the mini view while running
+    finish_alert: bool = False  # sound and notification when a run ends by itself
 
 
 APP_FIELDS = ("toggle_hotkey", "pause_hotkey", "start_hotkey", "stop_hotkey", "corner_failsafe",
               "pause_on_move", "resume_after_s", "always_on_top",
-              "show_advanced", "theme", "tray", "mini_view")
+              "show_advanced", "theme", "tray", "mini_view", "finish_alert")
 PROFILE_FIELDS = tuple(f.name for f in fields(Settings) if f.name not in APP_FIELDS)
 
 # Speed guard: unless the user turns it off, never click faster than this.
@@ -115,13 +117,13 @@ _CHOICES = {"speed_unit": SPEED_UNITS, "button": BUTTONS, "click_type": CLICK_TY
             "trigger_button": TRIGGER_BUTTONS}
 _TEXT_LIMITS = {"name": 40, "window_exe": 260, "window_cls": 256, "window_title": 512}
 _LABELS = {
-    "interval_ms": "Interval", "variance_ms": "Random variance", "hold_ms": "Hold time",
-    "start_delay_s": "Start delay", "repeat_count": "Stop after (times)",
-    "time_limit_s": "Stop after (seconds)", "spread_px": "Spread", "x": "X", "y": "Y",
-    "burst_count": "Burst count", "burst_gap_ms": "Burst gap", "delay_ms": "Wait after",
-    "range_min_ms": "Shortest wait", "range_max_ms": "Longest wait",
-    "resume_after_s": "Resume after",
-    "trigger_delay_ms": "Mouse trigger delay",
+    "interval_ms": "The interval", "variance_ms": "The random variation",
+    "hold_ms": "The hold time", "start_delay_s": "The start delay", "repeat_count": "The limit",
+    "time_limit_s": "The time limit", "spread_px": "The position variation", "x": "X", "y": "Y",
+    "burst_count": "The burst count", "burst_gap_ms": "The burst gap",
+    "delay_ms": "The wait after a step", "range_min_ms": "The shortest wait",
+    "range_max_ms": "The longest wait", "resume_after_s": "The resume delay",
+    "trigger_delay_ms": "The hold delay",
 }
 
 
@@ -141,7 +143,7 @@ def check_field(name: str, value) -> None:
             raise ValueError(f"{label} has an unknown value.")
     elif name in HOTKEY_FIELDS:
         if not isinstance(value, str):
-            raise ValueError(f"{label} is not a hotkey.")
+            raise ValueError(f"{label} isn't a hotkey.")
         if value:
             parse_hotkey(value)
     elif name == "name":
@@ -151,7 +153,7 @@ def check_field(name: str, value) -> None:
             raise ValueError(f"A step name can have up to {_TEXT_LIMITS[name]} characters.")
     elif name in _TEXT_LIMITS:
         if not isinstance(value, str) or len(value) > _TEXT_LIMITS[name] or "\0" in value:
-            raise ValueError(f"{label} is not valid.")
+            raise ValueError(f"{label} isn't valid.")
     elif name == "sequence":
         if not isinstance(value, tuple) or len(value) > MAX_STEPS:
             raise ValueError(f"A sequence can have up to {MAX_STEPS:,} steps.")
@@ -163,7 +165,7 @@ def check_field(name: str, value) -> None:
 
 def check_step(step: Step) -> None:
     if not isinstance(step, Step):
-        raise ValueError("Sequence step is not valid.")
+        raise ValueError("This sequence step isn't valid.")
     for f in fields(Step):
         check_field(f.name, getattr(step, f.name))
 
@@ -175,7 +177,7 @@ def validate(s: Settings) -> None:
     if len(set(keys)) != len(keys):
         raise ValueError("Each hotkey needs a different key.")
     if not s.toggle_hotkey:
-        raise ValueError("Set a Start/Stop hotkey.")
+        raise ValueError("Set a Start / Stop hotkey.")
     if s.range_min_ms > s.range_max_ms:
         raise ValueError("The shortest wait can't be longer than the longest wait.")
 
@@ -215,7 +217,10 @@ def step_from_dict(raw) -> Step | None:
 
 def _parse_value(name: str, value):
     if name == "interval_ms" and type(value) is int:
-        return float(value)
+        try:
+            return float(value)
+        except OverflowError:
+            raise ValueError from None
     if name == "sequence":
         if not isinstance(value, list):
             raise ValueError
@@ -404,6 +409,20 @@ def import_profile(raw) -> tuple[str, Settings]:
     return name, from_dict({**raw["settings"], "schema": SCHEMA})
 
 
+def import_warnings(s: Settings) -> list[str]:
+    """What an imported profile would do that its new owner should agree to first."""
+    warnings = []
+    if not s.speed_guard:
+        warnings.append("turns off the speed cap")
+    if s.trigger_button != "Off":
+        warnings.append(f"starts clicking when you hold the {s.trigger_button.lower()} mouse button")
+    return warnings
+
+
+def without_warnings(s: Settings) -> Settings:
+    return replace(s, speed_guard=True, trigger_button="Off")
+
+
 # Files ----------------------------------------------------------------------
 
 def app_dir() -> Path:
@@ -427,19 +446,29 @@ def config_path() -> Path:
 
 def read_json(path: Path):
     """Parse a JSON file of reasonable size. Raises OSError or ValueError."""
-    if path.stat().st_size > MAX_FILE_BYTES:
+    with path.open("rb") as file:  # the size is checked on what was actually read
+        data = file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
         raise ValueError("The file is too large.")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(data.decode("utf-8"))
     except RecursionError:
         raise ValueError("The file is nested too deeply.") from None
 
 
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    temp.replace(path)
+    # ASCII output also copes with the malformed characters a window title can contain.
+    text = json.dumps(data, indent=2) + "\n"
+    # A new, uniquely named file can't overwrite someone else's or follow a planted link.
+    handle, name = tempfile.mkstemp(prefix=f"{path.stem}-", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="ascii") as file:
+            file.write(text)
+        os.replace(name, path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def load_store(path: Path | None = None, legacy_scale: float = 1.0) -> Store:
@@ -462,7 +491,7 @@ def active_advanced_options(s: Settings) -> list[str]:
         (not sequence and s.click_type in ("triple", "hold"), "triple clicks" if s.click_type == "triple" else "timed holds"),
         (s.randomize, "random timing"),
         (not sequence and s.burst_count > 1, "bursts"),
-        (s.trigger_button != "Off", "mouse-hold start"),
+        (s.trigger_button != "Off", "start on hold"),
         (s.start_delay_s > 0, "start delay"),
         (s.time_limit_s > 0, "time limit"),
         (positioned and s.spread_px > 0, "position variation"),

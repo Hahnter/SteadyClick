@@ -13,9 +13,17 @@ import os
 import sys
 
 IS_WINDOWS = sys.platform == "win32"
-user32 = ctypes.WinDLL("user32", use_last_error=True) if IS_WINDOWS else None
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True) if IS_WINDOWS else None
-winmm = ctypes.WinDLL("winmm") if IS_WINDOWS else None
+LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800
+
+
+def _system_dll(name: str):
+    """Load a DLL from System32 only, so one planted beside the EXE is never used."""
+    return ctypes.WinDLL(name, use_last_error=True, winmode=LOAD_LIBRARY_SEARCH_SYSTEM32)
+
+
+user32 = _system_dll("user32.dll") if IS_WINDOWS else None
+kernel32 = _system_dll("kernel32.dll") if IS_WINDOWS else None
+winmm = _system_dll("winmm.dll") if IS_WINDOWS else None
 
 INJECTED_TAG = 0x53434C4B  # "SCLK"
 
@@ -90,13 +98,13 @@ if IS_WINDOWS:
 def cursor_position() -> tuple[int, int]:
     point = POINT()
     if not user32.GetCursorPos(ctypes.byref(point)):
-        raise OSError("Could not read the cursor position.")
+        raise OSError("Couldn't read the mouse position.")
     return point.x, point.y
 
 
 def move_cursor(x: int, y: int) -> None:
     if not user32.SetCursorPos(x, y):
-        raise OSError("Could not move the cursor.")
+        raise OSError("Couldn't move the mouse.")
 
 
 def virtual_screen() -> tuple[int, int, int, int]:
@@ -120,7 +128,7 @@ def _send_mouse(flags: int, data: int) -> None:
     event = INPUT(type=INPUT_MOUSE)
     event.u.mi = MOUSEINPUT(0, 0, data, flags, 0, INJECTED_TAG)
     if user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) != 1:
-        raise OSError("Windows blocked the click. The target may be running as administrator.")
+        raise OSError("Windows blocked the click. The program may be running as administrator.")
 
 
 def press(button: str) -> None:
@@ -155,6 +163,12 @@ def high_resolution_timer(enable: bool) -> None:
     (winmm.timeBeginPeriod if enable else winmm.timeEndPeriod)(1)
 
 
+def play_alert(ok: bool) -> None:
+    """Play the Windows information or warning sound without waiting for it."""
+    if user32 is not None:
+        user32.MessageBeep(0x40 if ok else 0x30)
+
+
 def claim_single_instance(name: str):
     """Return a mutex handle, or None when another copy already holds it."""
     handle = kernel32.CreateMutexW(None, False, f"Local\\{name}.SingleInstance")
@@ -180,7 +194,7 @@ def enable_dpi_awareness() -> None:
     except AttributeError:
         pass
     try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # Windows 8.1 fallback
+        _system_dll("shcore.dll").SetProcessDpiAwareness(2)  # Windows 8.1 fallback
     except (AttributeError, OSError):
         pass
 
@@ -198,7 +212,7 @@ def work_area(x: int, y: int) -> tuple[int, int, int, int]:
     info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
     monitor = user32.MonitorFromPoint(POINT(x, y), 2)
     if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
-        raise OSError("Could not read the monitor work area.")
+        raise OSError("Couldn't read the screen size.")
     r = info.rcWork
     return r.left, r.top, r.right, r.bottom
 
@@ -285,7 +299,7 @@ def describe_window(hwnd) -> dict:
 def screen_to_client(hwnd, x: int, y: int) -> tuple[int, int]:
     point = POINT(x, y)
     if not user32.ScreenToClient(hwnd, ctypes.byref(point)):
-        raise OSError("Could not read the window position.")
+        raise OSError("Couldn't read the window's position.")
     return point.x, point.y
 
 
@@ -329,7 +343,7 @@ class WindowFinder:
         local_x, local_y = screen_to_client(hwnd, x, y)
         rect = RECT()
         if not user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
-            raise OSError("Could not read the target window bounds.")
+            raise OSError("Couldn't read the target window's size.")
         return (rect.left <= local_x < rect.right and rect.top <= local_y < rect.bottom
                 and window_at(x, y) == hwnd)
 
@@ -337,7 +351,7 @@ class WindowFinder:
     def to_screen(hwnd, x: int, y: int) -> tuple[int, int]:
         point = POINT(x, y)
         if not user32.ClientToScreen(hwnd, ctypes.byref(point)):
-            raise OSError("Could not read the window position.")
+            raise OSError("Couldn't read the window's position.")
         return point.x, point.y
 
 
@@ -358,8 +372,8 @@ def set_dark_title_bar(hwnd, dark: bool) -> None:
     """Match the title bar to the theme (Windows 10 20H1 and later)."""
     try:
         value = ctypes.c_int(1 if dark else 0)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(value),
-                                                   ctypes.sizeof(value))
+        _system_dll("dwmapi.dll").DwmSetWindowAttribute(
+            wintypes.HWND(hwnd), 20, ctypes.byref(value), ctypes.sizeof(value))
     except (AttributeError, OSError):
         pass
 
