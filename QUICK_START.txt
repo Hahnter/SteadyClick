@@ -1,4 +1,4 @@
-SteadyClick 2.5.0 — Windows x64
+SteadyClick 2.6.0 — Windows x64
 
 1. Extract the ZIP into a folder you can write to.
 2. Open SteadyClick.exe. No Python installation is needed.
@@ -8,6 +8,10 @@ SteadyClick 2.5.0 — Windows x64
 
 A sentence above Start says what the current setup will do. With Follow mouse,
 clicking begins once the cursor leaves the SteadyClick window.
+
+For a ready-made setup, choose + New. Rest to click clicks for you when you stop
+moving the mouse. To hold the button down with a key, set Click lock in
+Settings > Hotkeys.
 
 A double-click or burst counts once toward the speed and the limit. For a
 sequence, the limit counts full loops.

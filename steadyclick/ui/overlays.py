@@ -140,3 +140,48 @@ class StepMarkers:
         if self.win is not None and self.win.winfo_exists():
             self.win.destroy()
         self.win = None
+
+
+class RestRing:
+    """A small ring beside the cursor that fills up until the next Rest click."""
+
+    def __init__(self, kit: Kit):
+        size = self.size = kit.px(26)
+        self.gap = kit.px(16)
+        win = self.win = tk.Toplevel(kit.root)
+        win.withdraw()
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=MARKER_KEY)
+        win.attributes("-transparentcolor", MARKER_KEY)
+        canvas = self.canvas = tk.Canvas(win, width=size, height=size, bg=MARKER_KEY,
+                                         highlightthickness=0, bd=0)
+        canvas.pack()
+        edge, width = kit.px(5), kit.px(4)
+        box = (edge, edge, size - edge, size - edge)
+        canvas.create_oval(*box, outline="white", width=width + kit.px(2))
+        canvas.create_oval(*box, outline="#9AA5B1", width=width)
+        self.arc = canvas.create_arc(*box, start=90, extent=0, style="arc", outline="#1769D2",
+                                     width=width)
+        win.update_idletasks()
+        winapi.click_through(win)
+
+    def show(self, fraction: float | None, point: tuple[int, int]) -> None:
+        if fraction is None:
+            self.win.withdraw()
+            return
+        x, y = ring_corner(point, self.size, self.gap, winapi.monitor_bounds(*point))
+        self.canvas.itemconfigure(self.arc, extent=-359.9 * min(1.0, fraction))
+        self.win.geometry(f"+{x}+{y}")
+        if not self.win.winfo_viewable():
+            self.win.deiconify()
+
+    def close(self) -> None:
+        self.win.destroy()
+
+
+def ring_corner(point, size, gap, screen) -> tuple[int, int]:
+    """Below and right of the cursor, or the other side near a screen edge."""
+    (x, y), (_left, _top, right, bottom) = point, screen
+    return (x + gap if x + gap + size <= right else x - gap - size,
+            y + gap if y + gap + size <= bottom else y - gap - size)

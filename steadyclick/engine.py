@@ -7,12 +7,14 @@ runs on the engine thread:
     "state"      {"state": State} (BLOCKED also carries {"window": title}
                  or {"over_app": True})
     "countdown"  {"seconds": int}
+    "rest"       {"fraction": 0..1 or None, "point": (x, y)} (Rest mode only)
     "progress"   RunStats.snapshot()
     "finished"   RunStats.snapshot() plus {"reason": str}
 
 A run repeats a plan. In Cursor and Fixed mode the plan is one click spaced
 by the Speed interval; in Sequence mode it's the list of steps, each with
-its own wait. The repeat limit counts trips through the plan.
+its own wait. In Rest mode each click waits for the mouse to move and then
+stay still instead. The repeat limit counts trips through the plan.
 
 Every mouse button the engine presses is released on every exit path.
 """
@@ -26,13 +28,15 @@ import time
 from typing import Callable
 
 from . import winapi
-from .config import Settings, Step, effective_min_interval_ms, target_interval_ms, uses_range
+from .config import (Settings, Step, effective_min_interval_ms, has_speed, target_interval_ms,
+                     uses_range)
 from .timing import RunStats, Scheduler, sample_interval_ms
 
 MULTI_CLICK_GAP_S = 0.05
 PROGRESS_EVERY_S = 0.1
 FAILSAFE_POLL_S = 0.05
 WINDOW_POLL_S = 0.1
+REST_POLL_S = 0.03
 MOVE_TOLERANCE_PX = 3  # cursor drift smaller than this isn't treated as the user taking over
 # Windows honours short waits closely but can overshoot long ones by 10 ms or
 # more, so every wait is cut into slices no longer than this.
@@ -72,9 +76,9 @@ class _Run:
     def __init__(self, run_id: int, s: Settings):
         self.id = run_id
         self.s = s
-        self.stats = RunStats(None if s.position == "Sequence" else target_interval_ms(s))
+        self.stats = RunStats(target_interval_ms(s) if has_speed(s) else None)
         # Pausing when the user moves the mouse only makes sense when we steer it.
-        self.watch_moves = s.pause_on_move and s.position != "Cursor"
+        self.watch_moves = s.pause_on_move and s.position in ("Fixed", "Sequence")
         self.held: set[str] = set()
         self.paused_s = 0.0  # time excluded from the time limit
         self.scheduler: Scheduler | None = None
@@ -208,7 +212,12 @@ class Engine:
                     target = lambda: min(scheduler.deadline, limit_at())
                 else:
                     target = lambda: scheduler.deadline
-                self._sleep(run, target, State.RUNNING)
+                if s.position == "Rest":
+                    self._wait_for_rest(run)
+                    scheduler.deadline = self._clock()
+                    stats.break_chain()
+                else:
+                    self._sleep(run, target, State.RUNNING)
                 if limit_at and self._clock() >= limit_at():
                     reason = TIME_UP
                     break
@@ -303,6 +312,44 @@ class Engine:
                     finally:
                         self._cond.acquire()
 
+    def _wait_for_rest(self, run: _Run) -> None:
+        """Return once the mouse has moved and then stayed still, or time is up.
+
+        Requiring a move first means one rest gives one click, and that Start,
+        Pause and Resume aren't clicked again while the mouse is still on them.
+        """
+        s = run.s
+        anchor, since, moved = self._mouse.position(), self._clock(), False
+        paused_s = run.paused_s
+        try:
+            while True:
+                check_at = self._clock() + REST_POLL_S
+                self._sleep(run, lambda: check_at, State.RUNNING)
+                now, pos = self._clock(), self._mouse.position()
+                if run.limit_at and now >= run.limit_at():
+                    return
+                if run.paused_s != paused_s or not self._can_rest(s, pos):
+                    anchor, since, moved, paused_s = pos, now, False, run.paused_s
+                    self._emit("rest", run.id, {"fraction": None, "point": pos})
+                    continue
+                if max(abs(pos[0] - anchor[0]), abs(pos[1] - anchor[1])) > s.rest_px:
+                    anchor, since, moved = pos, now, True
+                if moved:
+                    done = (now - since) * 1000.0 / s.rest_ms
+                    if done >= 1:
+                        return
+                    self._emit("rest", run.id, {"fraction": done, "point": pos})
+        finally:
+            self._emit("rest", run.id, {"fraction": None, "point": anchor})
+
+    def _can_rest(self, s: Settings, pos: tuple[int, int]) -> bool:
+        """With a target window, resting anywhere else does nothing."""
+        if not s.use_window:
+            return True
+        hwnd = self._find_window(s)
+        return ((not s.focus_guard or self._windows.in_front(hwnd))
+                and self._windows.contains(hwnd, *pos))
+
     def _check_user_moved(self, run: _Run) -> bool:
         """Pause if the cursor isn't where we left it. Returns True when it paused."""
         if not run.watch_moves or self._expected is None:
@@ -339,7 +386,7 @@ class Engine:
                 if self._stop_reason:
                     raise _Stop(self._stop_reason)
                 if run.limit_at and self._clock() >= run.limit_at():
-                    raise _Stop("Time limit reached")
+                    raise _Stop(TIME_UP)
             self._check_failsafe(run.s)
             if run.s.use_window:
                 self._check_target(run)
@@ -395,7 +442,7 @@ class Engine:
             hwnd = self._find_window(s)
             if s.focus_guard and not self._windows.in_front(hwnd):
                 hwnd = self._wait_for_window(run)
-        if s.position == "Cursor":
+        if s.position in ("Cursor", "Rest"):
             return None
         x, y = step.x, step.y
         if hwnd:

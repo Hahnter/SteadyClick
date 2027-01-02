@@ -28,12 +28,13 @@ EXPORT_KEY = "steadyclick_profile"
 
 BUTTONS = ("Left", "Right", "Middle", "Back", "Forward")
 CLICK_TYPES = ("single", "double", "triple", "hold")
-POSITIONS = ("Cursor", "Fixed", "Sequence")
+POSITIONS = ("Cursor", "Fixed", "Sequence", "Rest")  # Rest clicks when the mouse stops moving
 SPEED_UNITS = ("ms", "s", "min", "cps")
 THEMES = ("system", "light", "dark")
 RANDOM_MODES = ("plus_minus", "range")
 TRIGGER_BUTTONS = ("Off", "Left", "Right")
-HOTKEY_FIELDS = ("toggle_hotkey", "pause_hotkey", "start_hotkey", "stop_hotkey")
+HOTKEY_FIELDS = ("toggle_hotkey", "pause_hotkey", "start_hotkey", "stop_hotkey",
+                 "lock_hotkey")
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,8 @@ class Settings:
     spread_px: int = 0
     return_cursor: bool = False
     sequence: tuple[Step, ...] = field(default_factory=tuple)
+    rest_ms: int = 1000  # Rest mode: how long the mouse has to stay still
+    rest_px: int = 8  # and how much it may move and still count as resting
     use_window: bool = False  # tie clicks to one program's window
     window_exe: str = ""
     window_cls: str = ""
@@ -84,6 +87,7 @@ class Settings:
     pause_hotkey: str = "f7"
     start_hotkey: str = ""  # optional; F6 still toggles
     stop_hotkey: str = ""
+    lock_hotkey: str = ""  # optional; holds the button down until pressed again
     corner_failsafe: bool = True
     pause_on_move: bool = False  # Fixed and Sequence modes only
     resume_after_s: int = 0  # 0 = wait for Resume
@@ -95,7 +99,7 @@ class Settings:
     finish_alert: bool = False  # sound and notification when a run ends by itself
 
 
-APP_FIELDS = ("toggle_hotkey", "pause_hotkey", "start_hotkey", "stop_hotkey", "corner_failsafe",
+APP_FIELDS = (*HOTKEY_FIELDS, "corner_failsafe",
               "pause_on_move", "resume_after_s", "always_on_top",
               "show_advanced", "theme", "tray", "mini_view", "finish_alert")
 PROFILE_FIELDS = tuple(f.name for f in fields(Settings) if f.name not in APP_FIELDS)
@@ -110,7 +114,7 @@ _INT_RANGES = {
     "x": (-100_000, 100_000), "y": (-100_000, 100_000), "burst_count": (1, 1000),
     "burst_gap_ms": (1, 60_000), "delay_ms": (0, 3_600_000), "range_min_ms": (1, 3_600_000),
     "range_max_ms": (1, 3_600_000), "resume_after_s": (0, 3600),
-    "trigger_delay_ms": (1, 60_000),
+    "trigger_delay_ms": (1, 60_000), "rest_ms": (200, 60_000), "rest_px": (1, 200),
 }
 _CHOICES = {"speed_unit": SPEED_UNITS, "button": BUTTONS, "click_type": CLICK_TYPES,
             "position": POSITIONS, "theme": THEMES, "random_mode": RANDOM_MODES,
@@ -123,7 +127,8 @@ _LABELS = {
     "burst_count": "The burst count", "burst_gap_ms": "The burst gap",
     "delay_ms": "The wait after a step", "range_min_ms": "The shortest wait",
     "range_max_ms": "The longest wait", "resume_after_s": "The resume delay",
-    "trigger_delay_ms": "The hold delay",
+    "trigger_delay_ms": "The hold delay", "rest_ms": "The rest time",
+    "rest_px": "The movement allowed",
 }
 
 
@@ -188,7 +193,12 @@ def effective_min_interval_ms(s: Settings) -> float:
 
 def uses_range(s: Settings) -> bool:
     """A random range replaces the Speed interval (sequences use their own waits)."""
-    return s.randomize and s.random_mode == "range" and s.position != "Sequence"
+    return s.randomize and s.random_mode == "range" and has_speed(s)
+
+
+def has_speed(s: Settings) -> bool:
+    """Whether the Speed interval applies. Sequences and Rest set their own pace."""
+    return s.position in ("Cursor", "Fixed")
 
 
 def target_interval_ms(s: Settings) -> float:
@@ -485,11 +495,12 @@ def save_store(store: Store, path: Path | None = None) -> None:
 def active_advanced_options(s: Settings) -> list[str]:
     """Describe advanced settings that change playback, not merely saved values."""
     sequence = s.position == "Sequence"
-    positioned = s.position != "Cursor"
+    positioned = s.position in ("Fixed", "Sequence")
     checks = (
         (sequence, "sequence"),
+        (s.position == "Rest", "rest to click"),
         (not sequence and s.click_type in ("triple", "hold"), "triple clicks" if s.click_type == "triple" else "timed holds"),
-        (s.randomize, "random timing"),
+        (s.randomize and s.position != "Rest", "random timing"),
         (not sequence and s.burst_count > 1, "bursts"),
         (s.trigger_button != "Off", "start on hold"),
         (s.start_delay_s > 0, "start delay"),
@@ -506,7 +517,7 @@ def active_advanced_options(s: Settings) -> list[str]:
 
 def reset_advanced_options(s: Settings) -> Settings:
     """Return to simple playback while preserving basic choices and saved steps."""
-    return replace(s, position="Cursor" if s.position == "Sequence" else s.position,
+    return replace(s, position=s.position if has_speed(s) else "Cursor",
                    click_type=s.click_type if s.click_type in ("single", "double") else "single",
                    randomize=False, burst_count=1, trigger_button="Off", start_delay_s=0,
                    time_limit_s=0, spread_px=0, return_cursor=False, use_window=False,

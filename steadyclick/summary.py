@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .config import Settings, uses_range
+from .config import Settings, has_speed, uses_range
 from .hotkeys import format_hotkey
 
 KINDS = {"single": "click", "double": "double-click", "triple": "triple-click"}
@@ -61,8 +61,12 @@ def run_text(s: Settings) -> str:
     if sequence:
         what = f"play {plural(len(s.sequence), 'step')}"
     else:
-        where = "at the cursor" if s.position == "Cursor" else f"at {s.x}, {s.y}"
-        what = f"{action_text(s)} {timing_text(s)} {where}"
+        if s.position == "Rest":
+            when = f"each time the mouse rests for {duration(s.rest_ms)}"
+        else:
+            where = "at the cursor" if s.position == "Cursor" else f"at {s.x}, {s.y}"
+            when = f"{timing_text(s)} {where}"
+        what = f"{action_text(s)} {when}"
     if s.use_window and (s.window_title or s.window_exe):
         title = s.window_title or s.window_exe
         what += f" in {title if len(title) <= 24 else title[:23] + '…'}"
@@ -86,7 +90,8 @@ def section_texts(s: Settings) -> dict[str, str]:
     click = "Set by each step" if sequence else action_text(s)
     if s.trigger_button != "Off":
         click += f", start on {s.trigger_button.lower()} hold"
-    position = {"Cursor": "Follow mouse", "Fixed": "No spot chosen" if needs_spot(s) else f"Fixed spot at {s.x}, {s.y}",
+    position = {"Cursor": "Follow mouse", "Rest": "Rest to click",
+                "Fixed": "No spot chosen" if needs_spot(s) else f"Fixed spot at {s.x}, {s.y}",
                 "Sequence": f"Sequence of {plural(len(s.sequence), 'step')}"}[s.position]
     if s.use_window:
         position += ", in target window"
@@ -101,6 +106,7 @@ def section_texts(s: Settings) -> dict[str, str]:
               f"speed cap {'on' if s.speed_guard else 'off'}")
     if s.pause_on_move:
         safety += ", pause on movement"
-    return {"Speed": "Set by each step" if sequence else timing_text(s).capitalize(),
+    return {"Speed": timing_text(s).capitalize() if has_speed(s) else
+            "Set by each step" if sequence else f"After a {duration(s.rest_ms)} rest",
             "Click": click, "Position": position,
             "Run limits": ", ".join(limits) or "None", "Safety": safety}

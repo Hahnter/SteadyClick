@@ -3,6 +3,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
+from steadyclick.click_lock import ClickLock
 from steadyclick.config import (Settings, Store, export_profile, from_dict, import_profile,
                                 store_from_dict, validate)
 from steadyclick.engine import Engine
@@ -115,6 +116,7 @@ class HoldWindowTests(unittest.TestCase):
 
     def setUp(self):
         self.window = MainWindow.__new__(MainWindow)
+        self.window.click_lock = ClickLock(FakeMouse())
         self.window.hold_trigger = HoldTrigger()
         self.window.hold_trigger.configure("Left", 500)
         self.window.run_id = None
@@ -235,6 +237,11 @@ class HoldWindowTests(unittest.TestCase):
                 else:
                     self.assertEqual([entry[:2] for entry in mouse.log],
                                      [("press", "Left"), ("release", "Left")])
+
+    def test_a_locked_button_does_not_start_a_hold_run(self):
+        self.window.click_lock.press("Left")
+        self.assertTrue(self.window._hold_blocked())
+
 
 
 if __name__ == "__main__":

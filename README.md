@@ -2,7 +2,10 @@
 
 A simple auto clicker for Windows. Choose a speed and a spot, then press F6.
 
-![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.5.0/screenshot.png)
+Use it to rest your hand, get through long lists, turn pages, test software or play
+idle games.
+
+![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.6.0/screenshot.png)
 
 ## Download
 
@@ -30,12 +33,30 @@ To stop automatically, check **Stop after** and enter a number. The sentence abo
 
 ## Do more
 
+**Start with a ready-made setup.** Choose **+ New**, then a setup:
+
+- **Click through a list** clicks a button such as Next every 2 seconds, 10 times.
+- **Turn pages** clicks every 30 seconds.
+- **Test a button** clicks 1,000 times, quickly.
+- **Rest to click** clicks for you when you stop moving the mouse.
+
+The first three ask you to click the button once, then only click inside that window.
+
+**Click without pressing.** With **Rest to click**, move the mouse to where you want to
+click and keep it still. A ring shows the time left. Move again for the next click. To
+stop, rest on **Stop**. Resting doesn't work while paused, so press F7 to resume. If it's
+hard to keep the mouse still, raise **Ignore** in **Advanced > Position**.
+
+**Hold the button for you.** In **Settings > Hotkeys**, set a key for **Click lock**. Press
+it to hold the mouse button down, and again to let go. Esc and screen corners also let go.
+
 **Click several spots.** Choose **Click several spots** under Position. Add each spot
 with **Add step**, or choose **Record** and click through them yourself. Press Esc to
 finish recording. Each step has its own click type and wait. Drag steps to reorder them.
 
 **Save setups.** Choose **+ New** to make a profile. Each profile saves its own setup.
-The **•••** menu can rename, copy, share or delete it.
+The **•••** menu can rename, copy, share or delete it. You can also switch profiles from
+the mini view and the tray icon.
 
 **Use less space.** **Mini view** shrinks the window to a small bar that stays on top.
 
@@ -46,7 +67,7 @@ change the hotkeys and theme there.
 
 The **Advanced** tab has everything else. Click a heading to open it.
 
-![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.5.0/screenshot-advanced.png)
+![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.6.0/screenshot-advanced.png)
 
 | Option | What it does |
 | --- | --- |
@@ -92,14 +113,14 @@ cap or starts on a mouse hold, SteadyClick asks first.
 Compare the hash with `SHA256SUMS.txt` from the same release:
 
 ```powershell
-Get-FileHash .\SteadyClick-2.5.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SteadyClick-2.6.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Or use [GitHub CLI](https://cli.github.com/) to confirm that GitHub built it from this
 repository:
 
 ```powershell
-gh attestation verify SteadyClick-2.5.0-windows-x64.zip --repo Hahnter/SteadyClick
+gh attestation verify SteadyClick-2.6.0-windows-x64.zip --repo Hahnter/SteadyClick
 ```
 
 ## More

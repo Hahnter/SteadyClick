@@ -19,7 +19,7 @@ from tkinter import filedialog, font as tkfont, messagebox, ttk
 from .. import icon, winapi
 from ..config import (APP, GUARD_MIN_INTERVAL_MS, Settings, Step, Store, check_field, clean_name,
                       active_advanced_options, reset_advanced_options, effective_min_interval_ms,
-                      export_profile, import_profile, import_warnings, load_store, read_json,
+                      export_profile, has_speed, import_profile, import_warnings, load_store, read_json,
                       save_store, validate, without_warnings, write_json)
 from ..engine import FINISHED, RELEASE_STOP, TIME_UP, USER_STOPS, Engine, State
 from ..hotkeys import HotkeyListener, format_hotkey
@@ -27,9 +27,11 @@ from ..hold_trigger import HoldTrigger, MouseHoldListener
 from ..summary import (duration, needs_spot, number as fmt_number, plural, run_text, section_texts,
                        unit)
 from ..timing import cps_to_ms, ms_to_cps
+from ..click_lock import ClickLock
+from ..templates import TEMPLATES
 from .dialogs import ask_text
 from .mini import MiniView
-from .overlays import Marker, Picker, StepMarkers
+from .overlays import Marker, Picker, RestRing, StepMarkers
 from .sequence import SequenceEditor
 from .theme import Kit, palette, style_ttk
 
@@ -45,10 +47,12 @@ LABEL_THEMES = {v: k for k, v in THEME_LABELS.items()}
 RANDOM_LABELS = {"plus_minus": "by up to", "range": "between"}
 LABEL_RANDOMS = {v: k for k, v in RANDOM_LABELS.items()}
 HOTKEY_ROWS = (("toggle_hotkey", "Start / Stop"), ("pause_hotkey", "Pause / Resume"),
-               ("start_hotkey", "Start only"), ("stop_hotkey", "Stop only"))
+               ("start_hotkey", "Start only"), ("stop_hotkey", "Stop only"),
+               ("lock_hotkey", "Click lock"))
 INT_FIELDS = ("variance_ms", "range_min_ms", "range_max_ms", "resume_after_s", "hold_ms",
               "burst_count", "burst_gap_ms", "start_delay_s",
-              "repeat_count", "time_limit_s", "x", "y", "spread_px", "trigger_delay_ms")
+              "repeat_count", "time_limit_s", "x", "y", "spread_px", "trigger_delay_ms",
+              "rest_ms", "rest_px")
 # Fields that are zero when off: a checkbox turns each one on, starting from this value.
 OPTIONAL = {"repeat_count": 100, "time_limit_s": 60, "start_delay_s": 3, "resume_after_s": 3}
 BOOL_FIELDS = ("randomize", "pause_on_move", "return_cursor", "use_window", "focus_guard",
@@ -61,7 +65,8 @@ FIELD_NAMES = {"variance_ms": "random variation", "hold_ms": "hold time",
                "burst_count": "burst count", "burst_gap_ms": "burst gap",
                "start_delay_s": "start delay", "repeat_count": "limit",
                "time_limit_s": "time limit", "spread_px": "position variation", "x": "X", "y": "Y",
-               "trigger_delay_ms": "hold delay"}
+               "trigger_delay_ms": "hold delay", "rest_ms": "rest time",
+               "rest_px": "movement allowed"}
 BASIC_WIDTH, ADVANCED_WIDTH = 540, 540
 
 
@@ -111,6 +116,9 @@ class MainWindow:
         self.shown_interval: tuple[str, str, float] | None = None
         self.windows = winapi.WindowFinder()
         self.engine = Engine(lambda kind, run, data: self.events.put(("engine", kind, run, data)))
+        self.click_lock = ClickLock(self.engine._mouse)
+        self.rest_ring: RestRing | None = None
+        self.profile_var = tk.StringVar()  # the checked item in profile menus
 
         self.vars: dict[str, tk.Variable] = {}
         for name in ("interval", *INT_FIELDS, "speed_unit", "click_type", "position"):
@@ -182,7 +190,7 @@ class MainWindow:
         self.profile_box = kit.combo(self.profile_bar, (), 14, self._profile_selected)
         self.profile_box.pack(side="left")
         kit.tip(self.profile_box, "Each profile saves its own setup.")
-        self.profile_new_btn = kit.small_button(self.profile_bar, "+ New", self._new_profile)
+        self.profile_new_btn = kit.small_button(self.profile_bar, "+ New", self._new_menu)
         self.profile_new_btn.pack(side="left", padx=px((6, 0)))
         self.profile_menu_btn = kit.small_button(self.profile_bar, "•••", self._profile_menu)
         self.profile_menu_btn.pack(side="left", padx=px((4, 0)))
@@ -261,6 +269,7 @@ class MainWindow:
                                       lambda ms=ms: self._preset(ms))
             button.pack(side="left", padx=px((0, 6)))
             self.preset_buttons.append((button, ms))
+        self.speed_note = kit.muted(speed)
         r = self.base_speed_row = kit.row(speed)
         self.speed_label = kit.field_label(r, "Click every")
         self.interval_entry = kit.entry(r, v["interval"], 9, save)
@@ -338,7 +347,7 @@ class MainWindow:
         r = kit.row(position, (0, 6))
         self.position_radios = []
         for title, value in (("Follow mouse", "Cursor"), ("Fixed spot", "Fixed"),
-                             ("Sequence", "Sequence")):
+                             ("Sequence", "Sequence"), ("Rest to click", "Rest")):
             radio = kit.radio(r, title, v["position"], value, self._position_changed)
             radio.pack(side="left", padx=px((0, 10)))
             self.position_radios.append(radio)
@@ -359,6 +368,18 @@ class MainWindow:
         self.seq_label.pack(side="left")
         kit.small_button(self.seq_row, "Edit sequence", self.open_editor).pack(
             side="left", padx=px((12, 0)))
+        self.rest_rows = kit.frame(position)
+        r = kit.row(self.rest_rows)
+        kit.field_label(r, "Click after", "How long to keep the mouse still before it clicks.")
+        kit.entry(r, v["rest_ms"], 6, save).pack(side="left")
+        kit.muted(r, "ms of rest").pack(side="left", padx=px((5, 0)))
+        r = kit.row(self.rest_rows, (8, 0))
+        kit.field_label(r, "Ignore", "Smaller movements still count as resting. Raise this if "
+                        "it's hard to keep the mouse still.")
+        kit.entry(r, v["rest_px"], 6, save).pack(side="left")
+        kit.muted(r, "px of movement").pack(side="left", padx=px((5, 0)))
+        kit.muted(self.rest_rows, "Move the mouse to click again. A ring shows the time left.").pack(
+            anchor="w", pady=px((6, 0)))
         self.extras_row = kit.frame(position)
         kit.field_label(self.extras_row, "Variation ±", "Click at random, up to this many pixels "
                         "from the spot.")
@@ -706,11 +727,14 @@ class MainWindow:
         """Whether the current mode uses this field at all."""
         position = self.vars["position"].get()
         sequence = position == "Sequence"
-        ranged = self.random_mode == "range" and not sequence
+        rest = position == "Rest"
+        ranged = self.random_mode == "range" and not sequence and not rest
+        if name in ("rest_ms", "rest_px"):
+            return rest
         if name in ("x", "y"):
             return position == "Fixed"
         if name == "spread_px":
-            return position != "Cursor"
+            return position in ("Fixed", "Sequence")
         if name in ("burst_count", "burst_gap_ms"):
             return not sequence
         if name == "hold_ms":
@@ -722,9 +746,9 @@ class MainWindow:
         if name in ("range_min_ms", "range_max_ms"):
             return ranged
         if name == "variance_ms":
-            return not ranged
+            return not ranged and not rest
         if name == "interval":
-            return not sequence and not (ranged and self.vars["randomize"].get())
+            return not sequence and not rest and not (ranged and self.vars["randomize"].get())
         return True
 
     def _int_value(self, name) -> int:
@@ -902,13 +926,16 @@ class MainWindow:
         self.hold_run_id = None
 
     def _mouse_hold(self, x, y, button, pressed, when):
+        if not pressed and self.click_lock.released_by_hand(button):
+            self._status("●  Ready", "accent")
         ignored = pressed and (self._hold_blocked()
                                or winapi.window_at(x, y) in self._own_hwnds())
         if self.hold_trigger.event(button, pressed, when, ignored):
             self._stop_hold_run()
 
     def _hold_blocked(self):
-        return (self.run_id is not None or self.picker is not None or self.editor is not None
+        return (self.run_id is not None or self.click_lock.held is not None
+                or self.picker is not None or self.editor is not None
                 or self.hotkey_window is not None or self.root.grab_current() is not None)
 
     def _check_hold(self):
@@ -922,9 +949,6 @@ class MainWindow:
             return
         self.speed_label.config(text="Rate" if self.vars["speed_unit"].get() == "cps"
                                 else "Click every")
-        if self.vars["position"].get() == "Sequence":
-            self.speed_hint.config(text="Each step sets its own wait")
-            return
         if self.vars["randomize"].get() and self.random_mode == "range":
             try:
                 low = int(self.vars["range_min_ms"].get())
@@ -976,24 +1000,33 @@ class MainWindow:
 
     def _position_changed(self, save=True):
         mode = self.vars["position"].get()
-        sequence, cursor = mode == "Sequence", mode == "Cursor"
+        sequence, rest = mode == "Sequence", mode == "Rest"
+        positioned = mode in ("Fixed", "Sequence")
         advanced = self.vars["show_advanced"].get()
-        for row in (self.xy_row, self.seq_row, self.extras_row, self.window_rows):
+        gap = self.kit.px((8, 0))
+        for row in (self.xy_row, self.seq_row, self.rest_rows, self.extras_row, self.window_rows,
+                    self.speed_note, self.preset_row, self.base_speed_row, self.random_row):
             row.pack_forget()
-        if sequence and advanced:
-            self.seq_row.pack(fill="x")
-        elif not cursor:
+        if mode == "Fixed":
             self.xy_row.pack(fill="x")
-        self.base_speed_row.pack_forget()
-        self.preset_row.pack_forget()
-        if not sequence:
-            self.preset_row.pack(fill="x", pady=self.kit.px((0, 8)),
-                                 before=self.random_row if self.random_row.winfo_manager() else None)
-            self.base_speed_row.pack(fill="x", before=self.random_row if self.random_row.winfo_manager() else None)
+        elif sequence and advanced:
+            self.seq_row.pack(fill="x")
+        elif rest and advanced:
+            self.rest_rows.pack(fill="x")
+        if sequence or rest:
+            self.speed_note.config(text="Each step sets its own wait." if sequence else
+                                   "Clicks when the mouse rests. See "
+                                   + ("Position below." if advanced else "Advanced > Position."))
+            self.speed_note.pack(anchor="w")
+        else:
+            self.preset_row.pack(fill="x", pady=self.kit.px((0, 8)))
+            self.base_speed_row.pack(fill="x")
         if advanced:
-            self.extras_row.pack(fill="x", pady=self.kit.px((8, 0)))
-            self.window_rows.pack(fill="x", pady=self.kit.px((8, 0)))
-        point_state = "disabled" if cursor else "normal"
+            if not rest:
+                self.random_row.pack(fill="x", pady=gap)
+                self.extras_row.pack(fill="x", pady=gap)
+            self.window_rows.pack(fill="x", pady=gap)
+        point_state = "normal" if positioned else "disabled"
         for widget in (self.x_entry, self.y_entry, self.pick_btn, self.show_btn,
                        self.spread_entry, self.return_check):
             widget.config(state=point_state)
@@ -1162,15 +1195,17 @@ class MainWindow:
         self.basic_repeat_row.pack_forget()
         if not advanced:
             self.basic_repeat_row.pack(fill="x", pady=self.kit.px((8, 0)))
-        self.position_radios[2].pack_forget()
+        for radio in self.position_radios[2:]:
+            radio.pack_forget()
         self.several_btn.pack_forget()
         if not advanced:
             self.several_btn.pack(side="left")
         if advanced:
-            self.position_radios[2].pack(side="left", padx=self.kit.px((0, 10)))
+            for radio in self.position_radios[2:]:
+                radio.pack(side="left", padx=self.kit.px((0, 10)))
         for widget in (*self.layout_left, *self.layout_right, *self.columns):
             widget.pack_forget()
-        for row in (self.time_row, self.start_delay_row, self.burst_row, self.trigger_row, self.trigger_note, self.random_row):
+        for row in (self.time_row, self.start_delay_row, self.burst_row, self.trigger_row, self.trigger_note):
             row.pack_forget()
             if advanced:
                 row.pack(fill="x", pady=self.kit.px((8, 0)))
@@ -1220,15 +1255,28 @@ class MainWindow:
     def _refresh_profiles(self):
         self.profile_box.config(values=self.store.names())
         self.profile_box.set(self.store.active)
+        self.profile_var.set(self.store.active)
+        if self.mini:
+            self.mini.refresh()
 
     def _profile_selected(self):
-        name = self.profile_box.get()
-        if self.run_id is not None or name == self.store.active:
+        self._use_profile(self.profile_box.get())
+
+    def _use_profile(self, name):
+        if (self.run_id is not None or name == self.store.active
+                or (self.editor and not self.editor.flush())):
             self._refresh_profiles()
             return
         self._save_if_valid()
         self.store.active = name
         self._switch_to_active()
+
+    def fill_profile_menu(self, menu):
+        """List the profiles, with the current one checked. Used by the tray and mini view."""
+        self.profile_var.set(self.store.active)
+        for name in self.store.names():
+            menu.add_radiobutton(label=name, variable=self.profile_var, value=name,
+                                 command=lambda name=name: self._use_profile(name))
 
     def _switch_to_active(self):
         self._load(self.store.current())
@@ -1272,6 +1320,42 @@ class MainWindow:
             messagebox.showerror(APP, str(exc), parent=self.root)
             return
         self._switch_to_active()
+
+    def _new_menu(self):
+        menu = self.kit.menu(self.root)
+        menu.add_command(label="Blank profile…", command=self._new_profile)
+        menu.add_separator()
+        for template in TEMPLATES:
+            menu.add_command(label=template.name + ("…" if template.prompt else ""),
+                             command=lambda template=template: self._new_from(template))
+        button = self.profile_new_btn
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def _new_from(self, template):
+        """Create a ready-made profile, then ask for its spot if it needs one."""
+        name = self.store.unique_name(template.name)
+        self._add_profile(name, template.settings)
+        if self.store.active != name or not template.prompt:
+            return
+
+        def picked(point):
+            if point is None:
+                return  # the sentence above Start asks for a spot
+            hwnd = self._window_under(point)
+            target = winapi.describe_window(hwnd) if hwnd else None
+            if target and target["exe"]:
+                try:
+                    point = winapi.screen_to_client(hwnd, *point)
+                    self.target = target
+                    self.vars["use_window"].set(True)  # other windows never get clicked
+                except OSError:
+                    pass  # the window just closed, so keep the spot on the screen
+            self.vars["x"].set(str(point[0]))
+            self.vars["y"].set(str(point[1]))
+            self._position_changed()
+            self.show_point(*point)
+
+        self._start_picker(template.prompt, picked)
 
     def _new_profile(self):
         name = self._ask_name("New profile", self.store.unique_name("Profile"))
@@ -1581,7 +1665,7 @@ class MainWindow:
     def _mini_for_run(self, s):
         """Prepare the mini view for a run, keeping it off the spots being clicked."""
         self.mini_pending = False
-        if s.position == "Cursor":
+        if s.position in ("Cursor", "Rest"):
             points = []
         else:
             spots = [(s.x, s.y)] if s.position == "Fixed" else [(p.x, p.y) for p in s.sequence]
@@ -1630,6 +1714,7 @@ class MainWindow:
             self.hold_trigger.cancel()
         if self.run_id is not None:
             return
+        self._release_lock()
         if self.editor and self.editor.recorder:
             return
         if self.editor and not self.editor.flush():
@@ -1670,15 +1755,18 @@ class MainWindow:
             self.editor.refresh(self.editor.selected())
 
     def _preflight(self, s: Settings):
-        ranged = s.randomize and s.random_mode == "range" and s.position != "Sequence"
+        ranged = s.randomize and s.random_mode == "range" and has_speed(s)
         if ranged and s.range_min_ms < effective_min_interval_ms(s):
             raise ValueError(f"With the speed cap on, the shortest wait is {GUARD_MIN_INTERVAL_MS:g} ms. "
                              "Raise it, or turn off the cap in Advanced > Safety.")
-        if not ranged and s.position != "Sequence" and s.interval_ms < effective_min_interval_ms(s):
+        if not ranged and has_speed(s) and s.interval_ms < effective_min_interval_ms(s):
             raise ValueError(f"The cap is {ms_to_cps(GUARD_MIN_INTERVAL_MS):g} clicks per second. "
                              "Slow down, or turn it off in Advanced > Safety.")
         if s.position == "Sequence" and not s.sequence:
             raise ValueError("The sequence has no steps yet. Click Edit sequence to add some.")
+        if s.position == "Rest" and s.trigger_button != "Off":
+            raise ValueError("Rest to click doesn't work with Start on hold. "
+                             "Turn Start on hold off in Advanced > Click.")
         if needs_spot(s):
             raise ValueError("Use Pick spot to choose where to click.")
         if s.use_window:
@@ -1694,14 +1782,21 @@ class MainWindow:
     def _engine_event(self, kind, run_id, data):
         if run_id != self.run_id:
             return
+        if kind == "rest":
+            if self.rest_ring is None:
+                self.rest_ring = RestRing(self.kit)
+            self.rest_ring.show(data["fraction"], data["point"])
+            return
         if kind == "state":
             state = data["state"]
+            if self.rest_ring and state is not State.RUNNING:
+                self.rest_ring.show(None, (0, 0))
             text, color, verb = {
                 State.RUNNING: ("Running", "accent", "Pause"),
                 State.WAITING: ("Waiting", "accent", "Pause"),
                 State.PAUSED: (self._paused_text(data), "warn", "Resume"),
                 State.BLOCKED: ("Move the mouse to your target" if data.get("over_app") else
-                                f"Waiting for {data.get('window', 'the window')}", "warn",
+                                f"Waiting. Switch to {data.get('window', 'the window')}", "warn",
                                 "Pause"),
             }.get(state, (None, None, None))
             if text:
@@ -1721,6 +1816,9 @@ class MainWindow:
                 self.mini_pending = self.paused = False
                 self.hold_run_id = None
                 self.run_id = None
+                if self.rest_ring:
+                    self.rest_ring.close()
+                    self.rest_ring = None
                 self._status(f"●  {data['reason']}", "muted")
                 self._set_idle_labels()
                 if self.editor:
@@ -1763,7 +1861,9 @@ class MainWindow:
 
     def _stats_text(self, d: dict) -> str:
         parts = []
-        if self.run_settings and self.run_settings.position == "Sequence":
+        if self.run_settings and self.run_settings.position == "Rest":
+            pass  # the user sets the pace
+        elif self.run_settings and self.run_settings.position == "Sequence":
             name = self.run_settings.sequence[d["step"] - 1].name if d["step"] else ""
             parts.append(f"Loop {d['loops'] + 1}, step {d['step']} of {d['steps']}"
                          + (f" ({name})" if name else ""))
@@ -1791,6 +1891,7 @@ class MainWindow:
         key = combo.rsplit("+", 1)[-1]
         if key == "esc":
             self.hold_trigger.cancel()
+            self._release_lock()
         if self.capturing:
             self._finish_capture(combo)
             if key == "esc" and self.run_id is not None:
@@ -1813,6 +1914,44 @@ class MainWindow:
         elif combo == self.stop_hotkey:
             self.hold_trigger.cancel()
             self.engine.stop()
+        elif combo == self.lock_hotkey:
+            self._toggle_lock()
+
+    # Click lock ---------------------------------------------------------
+
+    def _toggle_lock(self):
+        if self.running or self._release_lock():
+            return
+        if self._cursor_on_app():
+            self._status("●  Move the mouse to your target", "warn")
+            return
+        button = LABEL_BUTTONS.get(self.button_box.get(), "Left")
+        try:
+            self.click_lock.press(button)
+        except OSError as exc:
+            self._status(f"●  {exc}", "warn")
+            return
+        self.hold_trigger.cancel()
+        self._status(f"●  Holding the {button.lower()} button", "warn")
+
+    def _release_lock(self) -> bool:
+        try:
+            released = self.click_lock.release()
+        except OSError as exc:
+            self._status(f"●  {exc}", "warn")
+            return True
+        if released:
+            self._status("●  Ready", "accent")
+        return released
+
+    def _check_lock(self):
+        """Screen corners let go of a locked button, just as they stop a run."""
+        if self.click_lock.held and self.vars["corner_failsafe"].get():
+            try:
+                if self.click_lock.at_corner():
+                    self._release_lock()
+            except OSError:
+                self._release_lock()
 
     def _open_hotkeys(self):
         if self.hotkey_window is not None:
@@ -1841,7 +1980,10 @@ class MainWindow:
         kit.label(body, "Esc", bold=True).grid(row=last, column=1, sticky="w", padx=kit.px(16))
         kit.muted(body, "always available").grid(row=last, column=2, columnspan=2, sticky="w")
         self.hotkey_note = kit.muted(body, "Combinations like Ctrl+F6 also work. "
-                                           "Start only and Stop only are optional.")
+                                           "Start only and Stop only are optional.\n"
+                                           "Click lock holds the mouse button down until you "
+                                           "press its key again.")
+        self.hotkey_note.config(justify="left")
         self.hotkey_note.grid(row=last + 1, column=0, columnspan=4, sticky="w",
                               pady=kit.px((10, 0)))
         self._refresh_hotkey_rows()
@@ -1938,6 +2080,10 @@ class MainWindow:
         menu.add_command(label="Stop" if self.running else "Start", command=self.toggle)
         menu.add_command(label="Pause / Resume", command=self.engine.toggle_pause,
                          state="normal" if self.running else "disabled")
+        profiles = self.kit.menu(menu)
+        self.fill_profile_menu(profiles)
+        menu.add_cascade(label="Profile", menu=profiles,
+                         state="disabled" if self.running else "normal")
         menu.add_separator()
         menu.add_command(label="Exit", command=self.close)
         x, y = self.root.winfo_pointerxy()
@@ -1958,11 +2104,13 @@ class MainWindow:
         except queue.Empty:
             pass
         self._check_hold()
+        self._check_lock()
         if self.mini and self.mini.leaving:
             self._finish_leaving()
         self.root.after(50, self._drain)
 
     def close(self):
+        self._release_lock()
         self.mouse_listener.stop()
         if self.editor:
             self.editor.close()
