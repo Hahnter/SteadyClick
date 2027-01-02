@@ -28,6 +28,7 @@ EXPORT_KEY = "steadyclick_profile"
 
 BUTTONS = ("Left", "Right", "Middle", "Back", "Forward")
 CLICK_TYPES = ("single", "double", "triple", "hold")
+STEP_TYPES = (*CLICK_TYPES, "scroll_down", "scroll_up", "drag")  # sequence steps can do more
 POSITIONS = ("Cursor", "Fixed", "Sequence", "Rest")  # Rest clicks when the mouse stops moving
 SPEED_UNITS = ("ms", "s", "min", "cps")
 THEMES = ("system", "light", "dark")
@@ -44,9 +45,13 @@ class Step:
     y: int = 0
     button: str = "Left"
     click_type: str = "single"
-    hold_ms: int = 100
+    hold_ms: int = 100  # for a drag, how long the trip takes
     delay_ms: int = 500
     name: str = ""  # optional label, shown in the editor and while running
+    repeat: int = 1  # times to do the step, each followed by its wait
+    amount: int = 3  # wheel notches to scroll
+    to_x: int = 0  # where a drag ends
+    to_y: int = 0
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,7 @@ class Settings:
     sequence: tuple[Step, ...] = field(default_factory=tuple)
     rest_ms: int = 1000  # Rest mode: how long the mouse has to stay still
     rest_px: int = 8  # and how much it may move and still count as resting
+    spot_guard: bool = False  # Fixed and Sequence modes: stop if a spot looks different
     use_window: bool = False  # tie clicks to one program's window
     window_exe: str = ""
     window_cls: str = ""
@@ -115,6 +121,8 @@ _INT_RANGES = {
     "burst_gap_ms": (1, 60_000), "delay_ms": (0, 3_600_000), "range_min_ms": (1, 3_600_000),
     "range_max_ms": (1, 3_600_000), "resume_after_s": (0, 3600),
     "trigger_delay_ms": (1, 60_000), "rest_ms": (200, 60_000), "rest_px": (1, 200),
+    "repeat": (1, 1000), "amount": (1, 100), "to_x": (-100_000, 100_000),
+    "to_y": (-100_000, 100_000),
 }
 _CHOICES = {"speed_unit": SPEED_UNITS, "button": BUTTONS, "click_type": CLICK_TYPES,
             "position": POSITIONS, "theme": THEMES, "random_mode": RANDOM_MODES,
@@ -128,7 +136,8 @@ _LABELS = {
     "delay_ms": "The wait after a step", "range_min_ms": "The shortest wait",
     "range_max_ms": "The longest wait", "resume_after_s": "The resume delay",
     "trigger_delay_ms": "The hold delay", "rest_ms": "The rest time",
-    "rest_px": "The movement allowed",
+    "rest_px": "The movement allowed", "repeat": "The repeat count",
+    "amount": "The scroll amount", "to_x": "The end X", "to_y": "The end Y",
 }
 
 
@@ -171,8 +180,11 @@ def check_field(name: str, value) -> None:
 def check_step(step: Step) -> None:
     if not isinstance(step, Step):
         raise ValueError("This sequence step isn't valid.")
+    if step.click_type not in STEP_TYPES:
+        raise ValueError("The step has an unknown action.")
     for f in fields(Step):
-        check_field(f.name, getattr(step, f.name))
+        if f.name != "click_type":
+            check_field(f.name, getattr(step, f.name))
 
 
 def validate(s: Settings) -> None:
@@ -507,6 +519,7 @@ def active_advanced_options(s: Settings) -> list[str]:
         (s.time_limit_s > 0, "time limit"),
         (positioned and s.spread_px > 0, "position variation"),
         (positioned and s.return_cursor, "cursor return"),
+        (positioned and s.spot_guard, "spot check"),
         (s.use_window, "target window"),
         (positioned and s.pause_on_move, "pause on movement"),
         (not s.speed_guard, "speed cap off"),
@@ -520,5 +533,6 @@ def reset_advanced_options(s: Settings) -> Settings:
     return replace(s, position=s.position if has_speed(s) else "Cursor",
                    click_type=s.click_type if s.click_type in ("single", "double") else "single",
                    randomize=False, burst_count=1, trigger_button="Off", start_delay_s=0,
-                   time_limit_s=0, spread_px=0, return_cursor=False, use_window=False,
+                   time_limit_s=0, spread_px=0, return_cursor=False, spot_guard=False,
+                   use_window=False,
                    pause_on_move=False, resume_after_s=0, speed_guard=True, corner_failsafe=True)

@@ -1,4 +1,16 @@
-# SteadyClick 2.6.0 handoff
+# SteadyClick 2.7.0 handoff
+
+## 2.7.0 spot check, scroll, drag and repeat
+
+`Step` gained `repeat`, `amount`, `to_x` and `to_y`, plus the `scroll_down`, `scroll_up`
+and `drag` click types. A drag's `hold_ms` is how long it takes. Version 2.6.0 drops
+scroll and drag steps when it opens them, and ignores repeats.
+The spot check (`spot_guard`) compares a 15 x 15 pixel square with the first visit of the
+same run. Nothing is saved. A spot may look different for up to half a second, so hover
+and press effects don't stop a run. Spots are checked at most every 50 ms.
+Touchpads send partial wheel turns, so recorded touchpad scrolling may not match exactly.
+The source suite has 156 tests. Scrolling and dragging haven't been tested by hand on
+Windows.
 
 ## 2.6.0 ready-made setups, resting and click lock
 

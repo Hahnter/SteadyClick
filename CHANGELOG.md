@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.0
+
+- Stop if the spot changes: remembers how each spot looks on the first click, and stops if
+  it looks different later. It's on in new "Click through a list" setups.
+- Sequence steps can scroll and drag. Record captures both.
+- Repeat a step several times before the next one.
+- Select several steps to change, copy, move or remove them together.
+
 ## 2.6.0
 
 - Ready-made setups under + New: Click through a list, Turn pages, Test a button and

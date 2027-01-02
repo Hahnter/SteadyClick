@@ -13,7 +13,7 @@ runs on the engine thread:
 
 A run repeats a plan. In Cursor and Fixed mode the plan is one click spaced
 by the Speed interval; in Sequence mode it's the list of steps, each with
-its own wait. In Rest mode each click waits for the mouse to move and then
+its own wait and repeat count. In Rest mode each click waits for the mouse to move and then
 stay still instead. The repeat limit counts trips through the plan.
 
 Every mouse button the engine presses is released on every exit path.
@@ -37,6 +37,11 @@ PROGRESS_EVERY_S = 0.1
 FAILSAFE_POLL_S = 0.05
 WINDOW_POLL_S = 0.1
 REST_POLL_S = 0.03
+SCROLL_GAP_S = 0.03
+DRAG_END_S = 0.05  # keep still before letting go, so the program sees where the drag ends
+LOOK_SETTLE_S = 0.15  # let a button light up under the cursor before remembering it
+LOOK_EVERY_S = 0.05
+LOOK_PATIENCE_S = 0.5  # how long a spot may look different, e.g. while it still shows a press
 MOVE_TOLERANCE_PX = 3  # cursor drift smaller than this isn't treated as the user taking over
 # Windows honours short waits closely but can overshoot long ones by 10 ms or
 # more, so every wait is cut into slices no longer than this.
@@ -47,6 +52,14 @@ CORNER_STOP = "Stopped: the mouse reached a screen corner"
 RELEASE_STOP = "Stopped: you released the mouse button"
 USER_STOPS = (STOPPED, CORNER_STOP, RELEASE_STOP)  # the user already knows about these
 CLICKS = {"single": 1, "double": 2, "triple": 3, "hold": 1}
+SCROLLS = {"scroll_down": -1, "scroll_up": 1}
+
+
+def looks_different(before: bytes, now: bytes) -> bool:
+    """Whether over a quarter of the pixels changed color clearly."""
+    changed = sum(max(abs(a - b) for a, b in zip(before[i:i + 3], now[i:i + 3])) > 32
+                  for i in range(0, len(before), 4))
+    return before != now and changed * 16 > len(before)
 
 
 class State(str, Enum):
@@ -65,6 +78,10 @@ class _Stop(Exception):
 
 def step_duration_ms(step: Step, burst_count: int = 1, burst_gap_ms: int = 0) -> float:
     """How long one action takes to perform, not counting the wait after it."""
+    if step.click_type in SCROLLS:
+        return (step.amount - 1) * SCROLL_GAP_S * 1000
+    if step.click_type == "drag":
+        return step.hold_ms + DRAG_END_S * 1000
     one = step.hold_ms if step.click_type == "hold" else (CLICKS[step.click_type] - 1) * \
         MULTI_CLICK_GAP_S * 1000
     return one * burst_count + burst_gap_ms * (burst_count - 1)
@@ -85,6 +102,10 @@ class _Run:
         self.limit_at = None
         self.started: float | None = None
         self.last_press: float | None = None
+        self.step_index = 0
+        self.spot: tuple[int, int] | None = None  # the step's spot, before any variation
+        self.looks: dict[int, bytes] = {}  # how each step's spot looked on the first visit
+        self.looked_at: dict[int, float] = {}
         self.blocked: dict = {}  # why the run is BLOCKED, repeated after a pause
 
 
@@ -206,7 +227,7 @@ class Engine:
             limit_at = (lambda: started + run.paused_s + s.time_limit_s) if s.time_limit_s else None
             run.limit_at = limit_at
             last_progress = 0.0
-            index = 0
+            index = done = 0  # the step, and how often it has been repeated
             while True:
                 if limit_at:
                     target = lambda: min(scheduler.deadline, limit_at())
@@ -225,12 +246,15 @@ class Engine:
                 if self._check_user_moved(run):
                     continue  # paused; the next _sleep waits for resume
                 step = plan[index]
+                run.step_index = index
                 point = self._resolve(run, step)
                 now = self._clock()
                 stats.active_s = now - started - run.paused_s
                 stats.record(now, scheduler.deadline)
                 self._act(run, step, point, burst)
-                index += 1
+                done += 1
+                if done >= step.repeat:
+                    index, done = index + 1, 0
                 if index == len(plan):
                     index = 0
                     stats.loops += 1
@@ -447,6 +471,7 @@ class Engine:
         x, y = step.x, step.y
         if hwnd:
             x, y = self._windows.to_screen(hwnd, x, y)
+        run.spot = (x, y)
         if s.spread_px:
             left, top, width, height = self._mouse.screen()
             x = min(max(x + self._rng.randint(-s.spread_px, s.spread_px), left), left + width - 1)
@@ -475,6 +500,47 @@ class Engine:
         run.scheduler.deadline = self._clock()  # carry on from now, without catch-up clicks
         self._set_state(run, State.RUNNING)
 
+    def _check_look(self, run: _Run) -> None:
+        """Stop if the spot no longer looks the way it did on the first visit."""
+        index = run.step_index
+        first = run.looks.get(index)
+        if first is None:
+            self._hold(run, LOOK_SETTLE_S)
+            run.looks[index] = self._mouse.look(*run.spot)
+            run.looked_at[index] = run.scheduler.deadline = self._clock()  # no catch-up clicks
+            return
+        now = self._clock()
+        if now - run.looked_at[index] < LOOK_EVERY_S:
+            return
+        give_up = now + LOOK_PATIENCE_S
+        while looks_different(first, self._mouse.look(*run.spot)):
+            if self._clock() >= give_up:
+                what = f"step {index + 1}" if run.s.position == "Sequence" else "the spot"
+                raise _Stop(f"Stopped: {what} looks different")
+            self._hold(run, LOOK_EVERY_S)
+            run.scheduler.deadline = self._clock()
+        run.looked_at[index] = self._clock()
+
+    def _drag(self, run: _Run, step: Step, start: tuple[int, int]) -> None:
+        end = step.to_x, step.to_y
+        if run.s.use_window:
+            end = self._windows.to_screen(self._find_window(run.s), *end)
+        self._before_press(run)
+        self._mouse.press(step.button)
+        run.held.add(step.button)
+        run.stats.clicks += 1
+        begin, seconds = self._clock(), step.hold_ms / 1000.0
+        fraction = 0.0
+        while fraction < 1:
+            self._hold(run, WAIT_SLICE_S)
+            fraction = min(1.0, (self._clock() - begin) / seconds)
+            point = tuple(round(a + (b - a) * fraction) for a, b in zip(start, end))
+            self._mouse.move(*point)
+            self._placed = self._expected = point
+        self._hold(run, DRAG_END_S)
+        self._mouse.release(step.button)
+        run.held.discard(step.button)
+
     def _act(self, run: _Run, step: Step, point: tuple[int, int] | None, burst: int) -> None:
         s, held, stats = run.s, run.held, run.stats
         origin = None
@@ -484,6 +550,18 @@ class Engine:
             self._mouse.move(*point)
             self._placed = self._expected = point
         try:
+            if s.spot_guard and point is not None and step.click_type in CLICKS:
+                self._check_look(run)
+            if step.click_type in SCROLLS:
+                for index in range(step.amount):
+                    if index:
+                        self._hold(run, SCROLL_GAP_S)
+                    self._before_press(run)
+                    self._mouse.scroll(SCROLLS[step.click_type])
+                return
+            if step.click_type == "drag":
+                self._drag(run, step, point)
+                return
             for repeat in range(burst):
                 if repeat:
                     self._hold(run, s.burst_gap_ms / 1000.0)

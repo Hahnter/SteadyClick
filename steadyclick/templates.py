@@ -15,7 +15,8 @@ class Template(NamedTuple):
 
 TEMPLATES = (
     Template("Click through a list",
-             Settings(interval_ms=2000.0, speed_unit="s", position="Fixed", repeat_count=10),
+             Settings(interval_ms=2000.0, speed_unit="s", position="Fixed", repeat_count=10,
+                      spot_guard=True),
              "Click the button to repeat, such as Next. Esc cancels."),
     Template("Turn pages",
              Settings(interval_ms=30_000.0, speed_unit="s", position="Fixed"),

@@ -5,7 +5,7 @@ A simple auto clicker for Windows. Choose a speed and a spot, then press F6.
 Use it to rest your hand, get through long lists, turn pages, test software or play
 idle games.
 
-![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.6.0/screenshot.png)
+![SteadyClick main screen](https://github.com/Hahnter/SteadyClick/releases/download/v2.7.0/screenshot.png)
 
 ## Download
 
@@ -41,6 +41,7 @@ To stop automatically, check **Stop after** and enter a number. The sentence abo
 - **Rest to click** clicks for you when you stop moving the mouse.
 
 The first three ask you to click the button once, then only click inside that window.
+**Click through a list** also stops if the button looks different.
 
 **Click without pressing.** With **Rest to click**, move the mouse to where you want to
 click and keep it still. A ring shows the time left. Move again for the next click. To
@@ -51,8 +52,12 @@ hard to keep the mouse still, raise **Ignore** in **Advanced > Position**.
 it to hold the mouse button down, and again to let go. Esc and screen corners also let go.
 
 **Click several spots.** Choose **Click several spots** under Position. Add each spot
-with **Add step**, or choose **Record** and click through them yourself. Press Esc to
-finish recording. Each step has its own click type and wait. Drag steps to reorder them.
+with **Add step**, or choose **Record** and do them yourself. Press Esc to finish
+recording.
+
+Each step can click, hold, scroll or drag, and has its own wait. Set **Repeat** to do a
+step several times before the next one. To change several steps at once, select them with
+Ctrl or Shift, or press Ctrl+A for all of them. To reorder steps, drag them in the list.
 
 **Save setups.** Choose **+ New** to make a profile. Each profile saves its own setup.
 The **•••** menu can rename, copy, share or delete it. You can also switch profiles from
@@ -67,7 +72,7 @@ change the hotkeys and theme there.
 
 The **Advanced** tab has everything else. Click a heading to open it.
 
-![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.6.0/screenshot-advanced.png)
+![SteadyClick Advanced tab](https://github.com/Hahnter/SteadyClick/releases/download/v2.7.0/screenshot-advanced.png)
 
 | Option | What it does |
 | --- | --- |
@@ -76,6 +81,7 @@ The **Advanced** tab has everything else. Click a heading to open it.
 | **Burst** | Clicks several times in a row |
 | **Start on hold** | Starts while you hold a mouse button and stops when you let go |
 | **Variation** | Clicks at random near the spot |
+| **Stop if the spot changes** | Stops if a spot no longer looks the way it did on the first click |
 | **Target window** | Clicks only inside one program's window |
 | **Run limits** | Stops after a number of clicks or seconds, or waits before starting |
 | **Safety** | Screen-corner stop, speed cap and pausing when you move the mouse |
@@ -90,6 +96,8 @@ restores the safety defaults. Your saved steps are kept.
   the mouse leaves it.
 - A double-click or a burst counts as one toward the speed and the limit. For a
   sequence, the limit counts full loops.
+- **Stop if the spot changes** checks click steps only, not scrolling or drags. It can also
+  stop if the button itself changes, for example when it turns gray.
 - The time limit doesn't count the start delay, pauses or time spent waiting for a window.
 - With a target window, the run stops if the mouse leaves the window or something
   covers the spot.
@@ -102,6 +110,9 @@ restores the safety defaults. Your saved steps are kept.
 SteadyClick never connects to the internet and collects no usage data. To detect
 hotkeys, it checks each key you press and then forgets it. Keys are never saved or sent.
 
+**Stop if the spot changes** looks at a small square of the screen around each spot. The
+picture stays in memory and is never saved or sent.
+
 Settings are saved in `%APPDATA%\SteadyClick\settings.json`. To keep them beside the EXE
 instead, create an empty file named `SteadyClick.portable` in the same folder.
 
@@ -113,14 +124,14 @@ cap or starts on a mouse hold, SteadyClick asks first.
 Compare the hash with `SHA256SUMS.txt` from the same release:
 
 ```powershell
-Get-FileHash .\SteadyClick-2.6.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\SteadyClick-2.7.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Or use [GitHub CLI](https://cli.github.com/) to confirm that GitHub built it from this
 repository:
 
 ```powershell
-gh attestation verify SteadyClick-2.6.0-windows-x64.zip --repo Hahnter/SteadyClick
+gh attestation verify SteadyClick-2.7.0-windows-x64.zip --repo Hahnter/SteadyClick
 ```
 
 ## More
