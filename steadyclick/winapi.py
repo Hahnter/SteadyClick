@@ -378,17 +378,30 @@ def set_dark_title_bar(hwnd, dark: bool) -> None:
         pass
 
 
-def never_activate(win) -> None:
-    """Let a Tk window be clicked without taking focus from the program in front."""
+def _add_ex_style(win, style: int) -> None:
     if not IS_WINDOWS:
         return
-    gwl_exstyle, toolwindow, noactivate = -20, 0x00000080, 0x08000000
+    gwl_exstyle = -20
     hwnd = wintypes.HWND(user32.GetParent(win.winfo_id()))
     get, put = user32.GetWindowLongPtrW, user32.SetWindowLongPtrW
     get.argtypes, get.restype = (wintypes.HWND, ctypes.c_int), ctypes.c_ssize_t
     put.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
     put.restype = ctypes.c_ssize_t
-    put(hwnd, gwl_exstyle, get(hwnd, gwl_exstyle) | toolwindow | noactivate)
+    put(hwnd, gwl_exstyle, get(hwnd, gwl_exstyle) | style)
+
+
+WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW = 0x00000020, 0x00000080
+WS_EX_LAYERED, WS_EX_NOACTIVATE = 0x00080000, 0x08000000
+
+
+def never_activate(win) -> None:
+    """Let a Tk window be clicked without taking focus from the program in front."""
+    _add_ex_style(win, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+
+
+def click_through(win) -> None:
+    """Make a Tk window ignore the mouse, so clicks reach whatever is under it."""
+    _add_ex_style(win, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT)
 
 
 def window_rect(hwnd) -> tuple[int, int, int, int]:

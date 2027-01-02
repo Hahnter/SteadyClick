@@ -7,6 +7,7 @@ import tkinter as tk
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steadyclick import winapi
 from steadyclick.config import Settings, Step, Store
+from steadyclick.templates import TEMPLATES
 from steadyclick.ui.main import MainWindow
 from steadyclick.ui.theme import Tooltip
 
@@ -326,6 +327,126 @@ def check_several_spots(app, root):
     root.update()
 
 
+def check_rest(app, root):
+    """Resting clicks once, and the countdown ring never gets in the way."""
+    real, mouse = app.engine._mouse, RecordingMouse()
+    before = mouse.position()
+    app.engine._mouse = mouse
+    for name, value in (("position", "Rest"), ("rest_ms", "600")):
+        app.vars[name].set(value)
+    app._select_tab(True)
+    app.open_cards.add("Position")
+    app._layout(True)
+    app._position_changed()
+    root.update()
+    try:
+        assert app.rest_rows.winfo_ismapped() and app.speed_note.winfo_ismapped()
+        assert not app.random_row.winfo_ismapped() and not app.base_speed_row.winfo_ismapped()
+        assert "rests for 600 ms" in app.run_summary.cget("text")
+        mouse.move(app.start_btn.winfo_rootx() + 20, app.start_btn.winfo_rooty() + 10)
+        app.start_btn.invoke()
+        settled = time.monotonic() + 1
+        pump(root, lambda: time.monotonic() > settled, "resting on Start")
+        assert not mouse.presses, "Clicked Stop without a move first"
+        spot = root.winfo_rootx() + root.winfo_width() + 120, root.winfo_rooty() + 120
+        mouse.move(*spot)
+        pump(root, lambda: app.rest_ring and app.rest_ring.win.winfo_viewable(), "showing the ring")
+        if winapi.IS_WINDOWS:
+            ring = app.rest_ring.win
+            middle = ring.winfo_rootx() + 4, ring.winfo_rooty() + ring.winfo_height() // 2
+            assert not winapi.over_app(*middle), "The ring catches clicks"
+        pump(root, lambda: mouse.presses, "clicking after a rest")
+        settled = time.monotonic() + 1
+        pump(root, lambda: time.monotonic() > settled, "resting longer")
+        assert mouse.presses == [spot], mouse.presses
+        assert not app.rest_ring.win.winfo_viewable()
+    finally:
+        app.engine.stop()
+        pump(root, lambda: app.run_id is None, "stopping")
+        assert app.engine.join(2) and app.rest_ring is None
+        app.engine._mouse = real
+        for name, value in (("position", "Cursor"), ("rest_ms", "1000")):
+            app.vars[name].set(value)
+        app.open_cards.discard("Position")
+        app._position_changed()
+        app._select_tab(False)
+        mouse.move(*before)
+        root.update()
+
+
+def check_click_lock(app, root):
+    """The lock holds outside the app only, and Esc or a real click ends it."""
+    class Mouse(RecordingMouse):
+        down = None
+
+        def press(self, button):
+            self.down = button
+
+        def release(self, button):
+            self.down = None
+
+    real, mouse = app.click_lock._mouse, Mouse()
+    app.click_lock._mouse = mouse
+    before, on_app, app._cursor_on_app = app._cursor_on_app, True, lambda: on_app
+    app.lock_hotkey = "f9"
+    try:
+        app._combo("f9")
+        assert mouse.down is None and "Move the mouse" in app.status[0]
+        on_app = False
+        app._combo("f9")
+        assert mouse.down == "Left" and "Holding the left button" in app.status[0]
+        app._combo("f9")
+        assert mouse.down is None and "Ready" in app.status[0]
+        app._combo("f9")
+        app._combo("esc")
+        assert mouse.down is None
+        app._combo("f9")
+        app._mouse_hold(0, 0, "Left", False, 0)
+        assert app.click_lock.held is None and "Ready" in app.status[0]
+    finally:
+        app.click_lock._mouse, app._cursor_on_app, app.lock_hotkey = real, before, ""
+
+
+def check_setups(app, root):
+    """Ready-made profiles ask for a spot, and the mini view can switch profiles."""
+    start = app.store.active
+    app._new_from(TEMPLATES[0])
+    root.update()
+    assert app.picker and app.store.active == TEMPLATES[0].name
+    app.picker.finish(False)
+    root.update()
+    assert "Pick spot" in app.run_summary.cget("text") and not app.vars["use_window"].get()
+    app._new_from(TEMPLATES[0])
+    assert app.store.active == f"{TEMPLATES[0].name} 2"
+    patched = (app, "_window_under", lambda point: 1), (app, "show_point", lambda x, y: None), \
+        (winapi, "screen_to_client", lambda hwnd, x, y: (5, 6)), \
+        (winapi, "describe_window", lambda hwnd: {"exe": "a.exe", "cls": "A", "title": "List"})
+    saved = [(owner, name, getattr(owner, name)) for owner, name, _new in patched]
+    for owner, name, new in patched:
+        setattr(owner, name, new)
+    try:
+        app.picker.finish(True)
+    finally:
+        for owner, name, old in saved:
+            setattr(owner, name, old)
+    s = app.store.current()
+    assert (s.x, s.y, s.use_window, s.window_exe, s.repeat_count) == (5, 6, True, "a.exe", 10)
+    assert "in List" in app.run_summary.cget("text")
+    app.enter_mini()
+    root.update()
+    assert TEMPLATES[0].name[:10] in app.mini.profile_btn.cget("text")
+    menu = tk.Menu(root, tearoff=False)
+    app.fill_profile_menu(menu)
+    menu.invoke(app.store.names().index(start))
+    root.update()
+    assert app.store.active == start and start in app.mini.profile_btn.cget("text")
+    app.leave_mini()
+    for name in [name for name in app.store.names() if name != start]:
+        app.store.delete(name)
+    app._refresh_profiles()
+    root.update()
+
+
 def check_alert(app):
     """Runs that end by themselves alert the user; ones the user stops don't."""
     sounds, real = [], winapi.play_alert
@@ -391,6 +512,9 @@ def main():
         check_limits(app, root)
         check_alert(app)
         check_several_spots(app, root)
+        check_rest(app, root)
+        check_click_lock(app, root)
+        check_setups(app, root)
         check_sequence_edits(app, root)
         assert not app.position_radios[2].winfo_ismapped()
         assert not app.type_radios[2].winfo_ismapped()

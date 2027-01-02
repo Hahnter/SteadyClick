@@ -1,4 +1,4 @@
-"""The mini view: a small always-on-top bar with the status, Pause and Stop."""
+"""The mini view: a small always-on-top bar with the status, profile, Pause and Stop."""
 
 from __future__ import annotations
 
@@ -40,15 +40,22 @@ class MiniView:
         text.pack(side="left", padx=kit.px((12, 10)), pady=kit.px(6))
         self.status = kit.label(text, "", bold=True, anchor="w", width=26)
         self.status.pack(fill="x")
-        self.count = kit.muted(text)
-        self.count.pack(anchor="w")
+        line = kit.frame(text)
+        line.pack(fill="x")
+        self.count = kit.muted(line)
+        self.count.pack(side="left")
+        self.profile_btn = kit.link(line, "", self._profiles, bg=c["card"])
+        self.profile_btn.config(takefocus=False, padx=0, pady=0,
+                                disabledforeground=c["muted"])
+        self.profile_btn.pack(side="right")
+        kit.tip(self.profile_btn, "Switch profile")
         self.start_btn = kit.small_button(body, "", host.toggle, bold=True)
         self.pause_btn = kit.small_button(body, "", host.engine.toggle_pause)
         self.open_btn = kit.small_button(body, "Open", host.leave_mini)
         for button, width in ((self.start_btn, 5), (self.pause_btn, 7), (self.open_btn, 5)):
             button.config(width=width, pady=kit.px(6), takefocus=False)
             button.pack(side="left", padx=kit.px((0, 6)))
-        for widget in (body, text, self.status, self.count):
+        for widget in (body, text, line, self.status, self.count):
             widget.config(cursor="fleur")
             widget.bind("<ButtonPress-1>", self._grab)
             widget.bind("<B1-Motion>", self._drag)
@@ -72,6 +79,9 @@ class MiniView:
         self.status.config(text=text if len(text) <= 29 else text[:28] + "…", fg=c[color])
         self.count.config(text=host.count_label.cget("text"))
         running = host.running
+        name = host.store.active
+        self.profile_btn.config(text=(name if len(name) <= 20 else name[:19] + "…") + " ▾",
+                                state="disabled" if running else "normal")
         self.start_btn.config(text="Stop" if running else "Start",
                               bg=c["danger_button"] if running else c["button"],
                               activebackground=c["danger_active"] if running
@@ -79,6 +89,12 @@ class MiniView:
                               fg=c["on_button"], activeforeground=c["on_button"])
         self.pause_btn.config(text="Resume" if host.paused else "Pause",
                               state="normal" if running else "disabled")
+
+    def _profiles(self):
+        menu = self.host.kit.menu(self.win)
+        self.host.fill_profile_menu(menu)
+        menu.tk_popup(self.profile_btn.winfo_rootx(),
+                      self.profile_btn.winfo_rooty() + self.profile_btn.winfo_height())
 
     def place(self, points):
         root = self.host.root

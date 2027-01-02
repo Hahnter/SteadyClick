@@ -1,4 +1,16 @@
-# SteadyClick 2.5.0 handoff
+# SteadyClick 2.6.0 handoff
+
+## 2.6.0 ready-made setups, resting and click lock
+
+Setups are in `steadyclick/templates.py`. Rest to click is a fourth `position` value,
+`Rest`, and needs a move before every click. That also keeps it from clicking Start or
+Pause again. It may click SteadyClick's own buttons, so users can rest on Stop.
+The countdown ring ignores the mouse and never covers the cursor.
+Version 2.5.0 doesn't know `Rest` and opens those profiles as Follow mouse.
+Click lock (`steadyclick/click_lock.py`) runs outside the engine and is released on
+close, Esc, screen corners and when a run starts.
+The source suite has 141 tests. Not tested by hand on Windows, or by anyone who relies
+on resting to click.
 
 ## 2.5.0 clearer limits, alerts and security
 

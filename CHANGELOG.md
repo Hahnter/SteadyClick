@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.0
+
+- Ready-made setups under + New: Click through a list, Turn pages, Test a button and
+  Rest to click.
+- Rest to click: clicks when the mouse stays still, with a ring that shows the time left.
+  Each rest clicks once. You choose the time and how much movement to ignore.
+- Click lock: a hotkey holds the mouse button down until you press it again. Esc, a
+  screen corner or a real click also lets go.
+- Switch profiles from the mini view and the tray icon.
+- Clearer message when a run is waiting for its window.
+
 ## 2.5.0
 
 - Limits are now checkboxes, such as "Stop after 100 clicks". Zero no longer means
