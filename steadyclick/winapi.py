@@ -32,6 +32,7 @@ MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
 MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x0008, 0x0010
 MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP = 0x0020, 0x0040
 MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP = 0x0080, 0x0100
+MOUSEEVENTF_WHEEL, WHEEL_DELTA = 0x0800, 120
 XBUTTON1, XBUTTON2 = 0x0001, 0x0002
 
 # button name -> (down flag, up flag, mouseData)
@@ -141,11 +142,76 @@ def release(button: str) -> None:
     _send_mouse(up, data)
 
 
+def scroll(notches: int) -> None:
+    """Turn the wheel. Positive notches scroll up."""
+    _send_mouse(MOUSEEVENTF_WHEEL, (notches * WHEEL_DELTA) & 0xFFFFFFFF)
+
+
+LOOK_SIZE = 15
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG),
+                ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD),
+                ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD)]
+
+
+if IS_WINDOWS:
+    gdi32 = _system_dll("gdi32.dll")
+    user32.GetDC.argtypes = (wintypes.HWND,)
+    user32.GetDC.restype = wintypes.HDC
+    user32.ReleaseDC.argtypes = (wintypes.HWND, wintypes.HDC)
+    gdi32.CreateCompatibleDC.argtypes = (wintypes.HDC,)
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.CreateCompatibleBitmap.argtypes = (wintypes.HDC, ctypes.c_int, ctypes.c_int)
+    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+    gdi32.SelectObject.argtypes = (wintypes.HDC, wintypes.HGDIOBJ)
+    gdi32.SelectObject.restype = wintypes.HGDIOBJ
+    gdi32.BitBlt.argtypes = (wintypes.HDC, *(ctypes.c_int,) * 4, wintypes.HDC,
+                             ctypes.c_int, ctypes.c_int, wintypes.DWORD)
+    gdi32.GetDIBits.argtypes = (wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+                                ctypes.c_void_p, ctypes.POINTER(BITMAPINFOHEADER), wintypes.UINT)
+    gdi32.DeleteObject.argtypes = (wintypes.HGDIOBJ,)
+    gdi32.DeleteDC.argtypes = (wintypes.HDC,)
+
+
+def look(x: int, y: int) -> bytes:
+    """The colors of a small square around a screen point, four bytes per pixel.
+
+    The cursor itself isn't included. The pixels stay in memory and are never saved.
+    """
+    size = LOOK_SIZE
+    pixels = ctypes.create_string_buffer(size * size * 4)
+    header = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=size,
+                              biHeight=-size, biPlanes=1, biBitCount=32)
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(screen)
+    bitmap = gdi32.CreateCompatibleBitmap(screen, size, size)
+    try:
+        old = gdi32.SelectObject(memory, bitmap)
+        copied = gdi32.BitBlt(memory, 0, 0, size, size, screen, x - size // 2, y - size // 2,
+                              0x00CC0020)  # SRCCOPY
+        gdi32.SelectObject(memory, old)
+        if not copied or gdi32.GetDIBits(screen, bitmap, 0, size, pixels, ctypes.byref(header),
+                                         0) != size:
+            raise OSError("Couldn't check how the spot looks.")
+        return pixels.raw
+    finally:
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
+
+
 class WindowsMouse:
     """The real mouse. The engine takes any object with these methods."""
 
     press = staticmethod(press)
     release = staticmethod(release)
+    scroll = staticmethod(scroll)
+    look = staticmethod(look)
     position = staticmethod(cursor_position)
     move = staticmethod(move_cursor)
     screen = staticmethod(virtual_screen)

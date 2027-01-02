@@ -7,6 +7,7 @@ import tkinter as tk
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steadyclick import winapi
 from steadyclick.config import Settings, Step, Store
+from steadyclick.engine import looks_different
 from steadyclick.templates import TEMPLATES
 from steadyclick.ui.main import MainWindow
 from steadyclick.ui.theme import Tooltip
@@ -485,6 +486,90 @@ def check_sequence_edits(app, root):
     root.update()
 
 
+def check_step_actions(app, root):
+    """Several steps can be edited at once, and drags ask where to end."""
+    app.set_sequence([Step(1, 1), Step(2, 2, delay_ms=900), Step(3, 3, "Right")])
+    app.open_editor()
+    editor = app.editor
+    root.update()
+    editor.tree.selection_set(("0", "1", "2"))
+    root.update()
+    assert editor.vars["wait"].get() == "" and editor.button_box.get() == ""
+    assert editor.vars["repeat"].get() == "1" and str(editor.x_entry.cget("state")) == "disabled"
+    editor.vars["wait"].set("250")
+    assert editor.flush()
+    assert [s.delay_ms for s in app.sequence] == [250] * 3
+    assert [(s.x, s.button) for s in app.sequence] == [(1, "Left"), (2, "Left"), (3, "Right")]
+    editor.type_box.set("Drag")
+    editor._type_picked()
+    assert app.sequence[0].click_type == "single" and "one step" in editor.status.cget("text")
+    editor.undo()
+    assert [s.delay_ms for s in app.sequence] == [500, 900, 500]
+    editor.tree.selection_set(("1", "2"))
+    root.update()
+    editor.move(-1)
+    assert [s.x for s in app.sequence] == [2, 3, 1] and editor.selection() == [0, 1]
+    editor.duplicate()
+    assert [s.x for s in app.sequence] == [2, 3, 2, 3, 1] and editor.selection() == [2, 3]
+    editor.remove()
+    root.update()
+    editor.tree.selection_set("0")
+    root.update()
+    assert not editor.extra_row.winfo_ismapped()
+    editor.type_box.set("Scroll down")
+    editor._type_picked()
+    root.update()
+    assert editor.amount_part.winfo_ismapped() and not editor.hold_part.winfo_ismapped()
+    assert str(editor.button_box.cget("state")) == "disabled"
+    real, app.pick_point = app.pick_point, lambda prompt, done, extra_hide=(): done((70, 80))
+    try:
+        editor.type_box.set("Drag")
+        editor._type_picked()
+    finally:
+        app.pick_point = real
+    root.update()
+    step = app.sequence[0]
+    assert (step.click_type, step.to_x, step.to_y, step.hold_ms) == ("drag", 70, 80, 300)
+    assert editor.end_part.winfo_ismapped() and editor.hold_part.winfo_ismapped()
+    assert str(editor.button_box.cget("state")) == "readonly"
+    bottom = editor.status.winfo_rooty() + editor.status.winfo_height()
+    assert bottom <= editor.win.winfo_rooty() + editor.win.winfo_height(), "Editor is cut off"
+    editor.request_close()
+    app.set_sequence([])
+    root.update()
+
+
+def check_spot_look(root):
+    """The spot check notices a window that covers the spot, see-through ones included."""
+    if not winapi.IS_WINDOWS:
+        return
+
+    def cover(color, **attributes):
+        win = tk.Toplevel(root, bg=color)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True, *(x for k, v in attributes.items() for x in (f"-{k}", v)))
+        win.geometry("120x120+40+40")
+        win.lift()
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            root.update()
+            time.sleep(0.02)
+        return win
+
+    windows = [cover("#208040")]
+    try:
+        first = winapi.look(100, 100)
+        assert len(first) == winapi.LOOK_SIZE ** 2 * 4
+        assert tuple(first[:3]) == (0x40, 0x80, 0x20), tuple(first[:3])
+        assert not looks_different(first, winapi.look(100, 100))
+        windows.append(cover("white", alpha=0.95))
+        assert looks_different(first, winapi.look(100, 100)), "A layered window went unnoticed"
+    finally:
+        for win in windows:
+            win.destroy()
+        root.update()
+
+
 def main():
     winapi.enable_dpi_awareness()
     root = tk.Tk()
@@ -516,6 +601,8 @@ def main():
         check_click_lock(app, root)
         check_setups(app, root)
         check_sequence_edits(app, root)
+        check_step_actions(app, root)
+        check_spot_look(root)
         assert not app.position_radios[2].winfo_ismapped()
         assert not app.type_radios[2].winfo_ismapped()
         assert not app.advanced_notice.winfo_ismapped()

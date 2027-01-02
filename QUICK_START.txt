@@ -1,4 +1,4 @@
-SteadyClick 2.6.0 — Windows x64
+SteadyClick 2.7.0 — Windows x64
 
 1. Extract the ZIP into a folder you can write to.
 2. Open SteadyClick.exe. No Python installation is needed.
@@ -15,6 +15,11 @@ Settings > Hotkeys.
 
 A double-click or burst counts once toward the speed and the limit. For a
 sequence, the limit counts full loops.
+
+In a sequence, each step can click, hold, scroll or drag, and can repeat. Select
+several steps with Ctrl, Shift or Ctrl+A to change them together.
+To stop when something covers a spot, turn on Stop if the spot changes in
+Advanced > Position.
 
 The app opens on Basic: speed, button, single or double click, limit and position.
 Advanced has sequences, random timing, bursts, delays and safety options.

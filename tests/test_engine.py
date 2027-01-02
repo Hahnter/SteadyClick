@@ -44,6 +44,9 @@ class FakeMouse:
     def monitor(self, x, y):
         return 0, 0, 1920, 1080
 
+    def scroll(self, notches):
+        self.log.append(("scroll", notches, self.pos))
+
     def presses(self):
         return [entry for entry in self.log if entry[0] == "press"]
 

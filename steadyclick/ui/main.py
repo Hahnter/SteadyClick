@@ -55,7 +55,7 @@ INT_FIELDS = ("variance_ms", "range_min_ms", "range_max_ms", "resume_after_s", "
               "rest_ms", "rest_px")
 # Fields that are zero when off: a checkbox turns each one on, starting from this value.
 OPTIONAL = {"repeat_count": 100, "time_limit_s": 60, "start_delay_s": 3, "resume_after_s": 3}
-BOOL_FIELDS = ("randomize", "pause_on_move", "return_cursor", "use_window", "focus_guard",
+BOOL_FIELDS = ("randomize", "pause_on_move", "return_cursor", "spot_guard", "use_window", "focus_guard",
                "speed_guard",
                "corner_failsafe", "always_on_top", "show_advanced", "tray", "mini_view",
                "finish_alert")
@@ -386,6 +386,12 @@ class MainWindow:
         self.spread_entry = kit.entry(self.extras_row, v["spread_px"], 4, save)
         self.spread_entry.pack(side="left", padx=px((0, 5)))
         kit.muted(self.extras_row, "px").pack(side="left")
+        self.guard_row = kit.frame(position)
+        self.guard_check = kit.check(self.guard_row, "Stop if the spot changes", v["spot_guard"],
+                                     save)
+        self.guard_check.pack(side="left")
+        kit.tip(self.guard_check, "Remembers how each spot looks the first time, and stops if it "
+                "looks different later. For example, when a message covers the button.")
         self.return_check = kit.check(self.extras_row, "Return the cursor afterward",
                                       v["return_cursor"], save)
         self.return_check.pack(side="left", padx=px((16, 0)))
@@ -1004,7 +1010,8 @@ class MainWindow:
         positioned = mode in ("Fixed", "Sequence")
         advanced = self.vars["show_advanced"].get()
         gap = self.kit.px((8, 0))
-        for row in (self.xy_row, self.seq_row, self.rest_rows, self.extras_row, self.window_rows,
+        for row in (self.xy_row, self.seq_row, self.rest_rows, self.extras_row, self.guard_row,
+                    self.window_rows,
                     self.speed_note, self.preset_row, self.base_speed_row, self.random_row):
             row.pack_forget()
         if mode == "Fixed":
@@ -1025,10 +1032,11 @@ class MainWindow:
             if not rest:
                 self.random_row.pack(fill="x", pady=gap)
                 self.extras_row.pack(fill="x", pady=gap)
+                self.guard_row.pack(fill="x", pady=gap)
             self.window_rows.pack(fill="x", pady=gap)
         point_state = "normal" if positioned else "disabled"
         for widget in (self.x_entry, self.y_entry, self.pick_btn, self.show_btn,
-                       self.spread_entry, self.return_check):
+                       self.spread_entry, self.return_check, self.guard_check):
             widget.config(state=point_state)
         click_state = "disabled" if sequence else "normal"
         self.button_box.config(state="disabled" if sequence else "readonly")
@@ -1752,7 +1760,7 @@ class MainWindow:
         self._set_stats("")
         self._set_running_labels()
         if self.editor:
-            self.editor.refresh(self.editor.selected())
+            self.editor.refresh(self.editor.selection())
 
     def _preflight(self, s: Settings):
         ranged = s.randomize and s.random_mode == "range" and has_speed(s)
@@ -1822,7 +1830,7 @@ class MainWindow:
                 self._status(f"●  {data['reason']}", "muted")
                 self._set_idle_labels()
                 if self.editor:
-                    self.editor.refresh(self.editor.selected())
+                    self.editor.refresh(self.editor.selection())
                 self._alert(data)
 
     def _alert(self, data):
