@@ -570,6 +570,18 @@ def check_spot_look(root):
         root.update()
 
 
+def wait_until_drawn(root, picture, still_s=0.5, timeout_s=10):
+    """Windows shows changes a little after Tk makes them, so wait for a steady picture."""
+    last, since, end = None, time.monotonic(), time.monotonic() + timeout_s
+    while time.monotonic() - since < still_s:
+        assert time.monotonic() < end, "The window never finished drawing"
+        root.update()
+        now = picture()
+        if now != last:
+            last, since = now, time.monotonic()
+        time.sleep(0.05)
+
+
 def main():
     winapi.enable_dpi_awareness()
     root = tk.Tk()
@@ -661,7 +673,7 @@ def main():
         app._select_tab(not app.vars["show_advanced"].get())
         root.update()
         if "--screenshots" in sys.argv:
-            from scripts.screenshot import save_screenshot
+            from scripts.screenshot import capture, save_screenshot
             app.open_cards = {"Speed", "Click"}
             app._status("●  Ready", "accent")
             app.count_label.config(text="0 clicks")
@@ -671,10 +683,13 @@ def main():
                 if app.vars["show_advanced"].get() != advanced:
                     app._select_tab(not app.vars["show_advanced"].get())
                 root.update()
+                assert app.count_label.cget("text") == "0 clicks"
                 left, top = root.winfo_rootx(), root.winfo_rooty()
                 work = winapi.work_area(left, top)
                 assert top + root.winfo_height() <= work[3], "Window overlaps the taskbar"
-                save_screenshot(destination / name, left, top, root.winfo_width(), root.winfo_height())
+                box = left, top, root.winfo_width(), root.winfo_height()
+                wait_until_drawn(root, lambda: capture(*box))
+                save_screenshot(destination / name, *box)
         app.vars["interval"].set("250")  # typed, but the field never loses focus
         assert not failures, failures
     finally:
